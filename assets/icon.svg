@@ -1,4 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#0891b2"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">VC</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="20" y1="70" x2="236" y2="186">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="#F4F8FF"/>
+  <!-- the voice -->
+  <g fill="none" stroke="url(#ink)" stroke-width="12" stroke-linecap="round">
+    <path d="M24,120 V136"/>
+    <path d="M42,103 V153"/>
+    <path d="M60,113 V143"/>
+    <path d="M196,113 V143"/>
+    <path d="M214,103 V153"/>
+    <path d="M232,120 V136"/>
+  </g>
+  <!-- fist -->
+  <rect x="78" y="76" width="100" height="102" rx="34" fill="url(#ink)"/>
+  <path d="M103,76 V114 M128,76 V116 M153,76 V114" fill="none" stroke="#F4F8FF" stroke-width="4" stroke-linecap="round"/>
+  <path d="M86,154 L148,139" fill="none" stroke="#F4F8FF" stroke-width="42" stroke-linecap="round"/>
+  <path d="M86,154 L148,139" fill="none" stroke="url(#ink)" stroke-width="31" stroke-linecap="round"/>
 </svg>
