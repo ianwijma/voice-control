@@ -1,5 +1,6 @@
 // Lane P1: Electron main entry (windows, tray, IPC, single instance). P3 replaces the command handlers.
 import { dirname, join } from 'node:path'
+import { cleanPartials } from '@pva/stt-sherpa'
 import { fileURLToPath } from 'node:url'
 import {
   app,
@@ -299,7 +300,11 @@ function main(): void {
     // Dev tasks run beside the real app: do not touch its global shortcut bindings.
     // A failing or hanging init must not block the windows or queued commands.
     if (!isDevTask) {
-      const timeout = new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 5000))
+      // Real instance only (dev tasks run beside a live app): drop leftovers before any download IPC exists.
+      for (const kind of ['stt', 'tts'] as const) {
+        await cleanPartials(svc.downloads.modelDir(kind)).catch(() => {})
+      }
+      const timeout =new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 5000))
       try {
         const r = await Promise.race([svc.platform.init(), timeout])
         if (r === 'timeout') log('platform.init timed out after 5 s; continuing')

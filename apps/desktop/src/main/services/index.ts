@@ -1,5 +1,4 @@
 // Lane P1: builds every main-process service once. P3 wires them together.
-import { cleanPartials } from '@pva/stt-sherpa'
 import { createPlatform } from '../platform'
 import { createCatalogService } from './catalog'
 import { createClaudeCleanup } from './cleanup-claude'
@@ -19,10 +18,6 @@ export function createServices(opts: { onModelProgress?: (p: ModelProgress) => v
     modelsRoot: localModelsRoot,
     emit: (p) => opts.onModelProgress?.(p),
   })
-  // Startup only (nothing is downloading yet): drop `.downloads/*.part` and `.unpack-*` leftovers.
-  for (const kind of ['stt', 'tts'] as const) {
-    void cleanPartials(downloads.modelDir(kind)).catch(() => {})
-  }
   return {
     downloads,
     platform: createPlatform(),
