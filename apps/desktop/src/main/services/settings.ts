@@ -133,5 +133,14 @@ export function createSettingsStore(opts: SettingsStoreOptions = {}): SettingsSt
       }),
     getKey: (provider) => serial(async () => (await loadKeys())[provider] ?? ''),
     keyStatus: () => serial(async () => status(await loadKeys())),
+    keysWeak: async () => {
+      if (process.env['VC_FORCE_WEAK_KEYS'] === '1') return true
+      if (process.platform !== 'linux' || !safeStorage.isEncryptionAvailable()) return false
+      try {
+        return safeStorage.getSelectedStorageBackend() === 'basic_text'
+      } catch {
+        return false
+      }
+    },
   }
 }

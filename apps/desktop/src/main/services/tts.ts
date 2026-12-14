@@ -27,7 +27,7 @@ export function createTtsService(): TtsService {
   }
 
   async function getTts(o: TtsOptions, self: AbortController): Promise<Tts['Service']> {
-    const key = `${o.apiKey}|${o.model}|${o.voice}`
+    const key = `${o.apiKey}|${o.model}|${o.voice}|${o.speed}`
     if (built?.key === key) return built.tts
     if (built) {
       // Abort other in-flight streams first: they use the client we are about to close.
@@ -42,6 +42,7 @@ export function createTtsService(): TtsService {
         apiKey: Redacted.make(o.apiKey),
         ...(o.model ? { model: o.model } : {}),
         ...(o.voice ? { voice: o.voice } : {}),
+        ...(Number.isFinite(o.speed) ? { speed: o.speed } : {}),
       }).pipe(Scope.provide(scope)),
     )
     const b: Built = { key, scope, tts }
@@ -55,7 +56,6 @@ export function createTtsService(): TtsService {
   }
 
   async function* run(text: string, o: TtsOptions, ac: AbortController): AsyncGenerator<Pcm> {
-    // speed: @pva/tts-cartesia has no speed option yet; ignored (open question).
     const tts = await getTts(o, ac)
     if (ac.signal.aborted) throw abortError()
 

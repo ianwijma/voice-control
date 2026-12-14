@@ -33,6 +33,11 @@ export interface CartesiaOptions {
    * clause is flushed anyway (see `synthesize`).
    */
   readonly maxBufferDelayMs?: number
+  /**
+   * Speech speed multiplier, clamped to 0.6–1.5 (sonic-3 and later). Sent as
+   * `generation_config.speed`; omitted when unset or 1 (the server default).
+   */
+  readonly speed?: number
   /** Default `wss://api.cartesia.ai`; tests point it at a local server. */
   readonly baseUrl?: string
   /** How long a turn waits for a (re)connect before failing. Default 2000. */
@@ -347,12 +352,16 @@ const makeService = Effect.fnUntraced(function*(options: CartesiaOptions) {
 
   // Fields repeated on every generation request (model, voice and format must
   // not change within a context; resending them is the documented-safe choice).
+  const speed = options.speed === undefined || !Number.isFinite(options.speed)
+    ? 1
+    : Math.min(1.5, Math.max(0.6, options.speed))
   const common = {
     model_id: options.model ?? DEFAULT_MODEL,
     voice: { id: options.voice ?? DEFAULT_VOICE },
     output_format: { container: "raw", encoding: "pcm_s16le", sample_rate: sampleRate },
     language: options.language ?? DEFAULT_LANGUAGE,
-    max_buffer_delay_ms: options.maxBufferDelayMs ?? 0
+    max_buffer_delay_ms: options.maxBufferDelayMs ?? 0,
+    ...(speed !== 1 ? { generation_config: { speed } } : {})
   }
 
   /**
@@ -475,8 +484,10 @@ const makeService = Effect.fnUntraced(function*(options: CartesiaOptions) {
               ctx = open(ws, next)
             }
             // Transcripts are concatenated verbatim and clauses arrive trimmed.
-            send(ws, ctx, ctx.sent === 0 ? text : ` ${text}`, true, false)
-            send(ws, ctx, "", true, true)
+            // One message carries the text and the flush: the live API (2026-08-14) answers EVERY
+            // input message with a flush_done, so a separate empty flush message doubled the count
+            // and shifted every clause's audio tag by one (live smoke: "no audio for clause 2").
+            send(ws, ctx, ctx.sent === 0 ? text : ` ${text}`, true, true)
             ctx.sent++
             const speakable = SPEAKABLE.test(text)
             ctx.clauses.push({ speakable, audio: false })

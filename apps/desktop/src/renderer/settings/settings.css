@@ -193,6 +193,12 @@ textarea:focus-visible,
 .note.inline {
   margin: 0;
 }
+.note.warn {
+  color: #ffc66b;
+}
+.note[hidden] {
+  display: none;
+}
 .row {
   display: flex;
   align-items: center;

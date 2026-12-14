@@ -22,17 +22,17 @@ import {
   type PickFolderRequest,
   type KeySetRequest,
   type MainToRenderer,
+  type Pcm,
   type RendererToMain,
   type Settings,
   type SttMicEvent,
-  type SttOverlayState,
   type TtsControl,
-  type TtsOverlayState,
   type TtsPlaybackEvent,
   type WindowId,
 } from '../shared/contracts'
 import { emitCommand, onCommand, parseCommandFlags } from './commands'
 import type { DevContext, DevTask } from './dev/types'
+import { createOrchestrator, type Orchestrator } from './orchestrator'
 import { createServices, type Services } from './services'
 
 const log = (msg: string): void => {
@@ -62,6 +62,7 @@ const webPreferencesFor = (id: WindowId) => ({
 const windows = {} as Record<WindowId, BrowserWindow>
 let tray: Tray | null = null
 let services: Services | null = null
+let orchestrator: Orchestrator | null = null
 let isQuitting = false
 let disposeStarted = false
 let disposeDone = false
@@ -249,7 +250,15 @@ function main(): void {
     // (it would touch the running app's global bindings).
     const platform = isDevTask ? undefined : services?.platform
     const timeout = new Promise<void>((resolve) => setTimeout(resolve, 3000))
-    void Promise.race([platform ? platform.dispose() : Promise.resolve(), timeout])
+    // The orchestrator goes first: it stops reads/dictation and makes later shortcut
+    // registrations no-ops, so nothing can re-bind Esc after the platform is gone.
+    const shutdown = async (): Promise<void> => {
+      await (orchestrator?.dispose() ?? Promise.resolve()).catch((err: unknown) =>
+        log(`orchestrator.dispose failed: ${String(err)}`),
+      )
+      if (platform) await platform.dispose()
+    }
+    void Promise.race([shutdown(), timeout])
       .catch((err: unknown) => log(`platform.dispose failed: ${String(err)}`))
       .then(() => {
         disposeDone = true
@@ -305,11 +314,13 @@ function main(): void {
       for (const win of BrowserWindow.getAllWindows()) {
         win.webContents.send(IPC.settingsChanged, saved)
       }
+      orchestrator?.applySettings(saved)
       return saved
     })
     ipcMain.handle(IPC.catalogList, (_e, q: CatalogQuery) => svc.catalog.list(q))
     ipcMain.handle(IPC.keysSet, (_e, r: KeySetRequest) => svc.settings.setKey(r.provider, r.key))
     ipcMain.handle(IPC.keysStatus, () => svc.settings.keyStatus())
+    ipcMain.handle(IPC.keysWeak, () => svc.settings.keysWeak())
     ipcMain.handle(IPC.aiDetect, (_e, req: AiDetectRequest) =>
       svc.engines[req.cli].detect(req.configDir),
     )
@@ -340,46 +351,26 @@ function main(): void {
     ipcMain.handle(IPC.shortcutsPause, (_e, paused: boolean) =>
       svc.platform.pauseShortcuts(paused),
     )
-    ipcMain.on(IPC.sttPcm, () => {
-      // P3
-    })
-    ipcMain.on(IPC.sttMic, (_e, _ev: SttMicEvent) => {
-      // P3
-    })
-    ipcMain.on(IPC.ttsControl, (_e, _c: TtsControl) => {
-      // P3
-    })
-    ipcMain.on(IPC.ttsPlayback, (_e, _ev: TtsPlaybackEvent) => {
-      // P3
-    })
-
-    // P1 command handlers (P3 replaces them). Main is the only bus subscriber;
-    // in dev-task mode the task is, so these are skipped there.
-    const toggle = (id: WindowId, channel: 'stt:state' | 'tts:state', shown: unknown, hidden: unknown): void => {
-      const win = windows[id]
-      const show = !win.isVisible()
-      if (show) showOverlay(win)
-      else win.hide()
-      const payload = show ? shown : hidden
-      if (channel === 'stt:state') send(id, channel, payload as SttOverlayState)
-      else send(id, channel, payload as TtsOverlayState)
-      log(`command ${id === 'stt-overlay' ? 'toggle-stt' : 'toggle-tts'} -> ${id} visible=${show}`)
+    // P3 orchestration. Main is the only command-bus subscriber; in dev-task
+    // mode the task is, so orchestrator and its IPC listeners are skipped there.
+    if (!isDevTask) {
+      const orch = createOrchestrator({
+        services: svc,
+        windows,
+        send,
+        showOverlay: (id) => showOverlay(windows[id]),
+        log,
+      })
+      orchestrator = orch
+      ipcMain.on(IPC.sttPcm, (_e, pcm: Pcm) => orch.onSttPcm(pcm))
+      ipcMain.on(IPC.sttMic, (_e, ev: SttMicEvent) => orch.onSttMic(ev))
+      ipcMain.on(IPC.ttsControl, (_e, c: TtsControl) => orch.onTtsControl(c))
+      ipcMain.on(IPC.ttsPlayback, (_e, ev: TtsPlaybackEvent) => orch.onTtsPlayback(ev))
+      onCommand('toggle-stt', () => orch.command('toggle-stt'))
+      onCommand('toggle-tts', () => orch.command('toggle-tts'))
+      onCommand('stop', () => orch.command('stop'))
+      void orch.start()
     }
-    if (!isDevTask) onCommand('toggle-stt', () => {
-      const listening: SttOverlayState = { state: 'listening', level: 0 }
-      const hidden: SttOverlayState = { state: 'hidden', level: 0 }
-      toggle('stt-overlay', IPC.sttState, listening, hidden)
-    })
-    if (!isDevTask) onCommand('toggle-tts', () => {
-      const speaking: TtsOverlayState = { state: 'speaking', level: 0, progress: 0 }
-      const hidden: TtsOverlayState = { state: 'hidden', level: 0, progress: 0 }
-      toggle('tts-overlay', IPC.ttsState, speaking, hidden)
-    })
-    if (!isDevTask) onCommand('stop', () => {
-      windows['stt-overlay'].hide()
-      windows['tts-overlay'].hide()
-      log('command stop -> stt-overlay visible=false')
-    })
 
     ready = true
     if (isDevTask) {

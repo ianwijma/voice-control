@@ -107,6 +107,44 @@ const KEYS: Record<string, string> = {
   left: 'Left',
   right: 'Right',
   plus: 'plus',
+  // punctuation (GTK keysym names; the raw character is not a valid keysym name)
+  '-': 'minus',
+  '=': 'equal',
+  ',': 'comma',
+  '.': 'period',
+  '/': 'slash',
+  ';': 'semicolon',
+  "'": 'apostrophe',
+  '[': 'bracketleft',
+  ']': 'bracketright',
+  '\\': 'backslash',
+  '`': 'grave',
+  '!': 'exclam',
+  '@': 'at',
+  '#': 'numbersign',
+  $: 'dollar',
+  '%': 'percent',
+  '^': 'asciicircum',
+  '&': 'ampersand',
+  '*': 'asterisk',
+  '(': 'parenleft',
+  ')': 'parenright',
+  _: 'underscore',
+  ':': 'colon',
+  '<': 'less',
+  '>': 'greater',
+  '?': 'question',
+  '"': 'quotedbl',
+  '{': 'braceleft',
+  '}': 'braceright',
+  '|': 'bar',
+  '~': 'asciitilde',
+  // Electron numpad names
+  numadd: 'KP_Add',
+  numsub: 'KP_Subtract',
+  nummult: 'KP_Multiply',
+  numdiv: 'KP_Divide',
+  numdec: 'KP_Decimal',
 }
 
 /** Electron accelerator -> GTK accelerator, e.g. 'Ctrl+Alt+Shift+F9' -> '<Control><Alt><Shift>F9'. */
@@ -129,6 +167,6 @@ export function toGnomeAccel(accel: Accelerator): string {
   if (/^f([1-9]|1\d|2[0-4])$/i.test(key)) return out + key.toUpperCase()
   if (/^[a-z]$/i.test(key)) return out + lower
   if (/^[0-9]$/.test(key)) return out + key
-  if ([...key].length === 1 && /^[\x21-\x7e]$/.test(key)) return out + key
+  if (/^num[0-9]$/i.test(key)) return `${out}KP_${key.slice(3)}`
   throw new Error(`Unknown key "${key}" in accelerator: ${accel}`)
 }

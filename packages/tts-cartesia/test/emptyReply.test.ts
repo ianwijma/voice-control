@@ -38,9 +38,13 @@ const turn = (url: string, clauses: ReadonlyArray<string>) =>
 
 /** Acknowledges flushes, and answers the end of input (`continue: false`) with `done`. */
 const ackAndDone = (ws: WebSocket, msg: Msg, onClause: (ws: WebSocket, msg: Msg) => void) => {
+  if (msg.continue === false) {
+    send(ws, { type: "done", done: true, context_id: msg.context_id })
+    return
+  }
+  // Text and flush share one message: the clause's audio goes out first, then the flush_done.
+  if (typeof msg.transcript === "string" && msg.transcript !== "") onClause(ws, msg)
   if (msg.flush === true) send(ws, { type: "flush_done", done: false, flush_done: true, context_id: msg.context_id })
-  else if (msg.continue === false) send(ws, { type: "done", done: true, context_id: msg.context_id })
-  else if (typeof msg.transcript === "string" && msg.transcript !== "") onClause(ws, msg)
 }
 
 describe("empty replies (tts-cartesia)", () => {
@@ -66,10 +70,10 @@ describe("empty replies (tts-cartesia)", () => {
     Effect.gen(function*() {
       // No `done`: the drain timeout decides. The flush is acknowledged, so only `c.audio` separates the outcomes.
       const script = (data: string | undefined) => (ws: WebSocket, msg: Msg) => {
-        if (msg.flush === true) send(ws, { type: "flush_done", done: false, flush_done: true, context_id: msg.context_id })
-        else if (data !== undefined && typeof msg.transcript === "string" && msg.transcript !== "") {
+        if (data !== undefined && typeof msg.transcript === "string" && msg.transcript !== "") {
           send(ws, { type: "chunk", data, context_id: msg.context_id })
         }
+        if (msg.flush === true) send(ws, { type: "flush_done", done: false, flush_done: true, context_id: msg.context_id })
       }
       const invalid = yield* server(script("!!!"))
       const exit = yield* turn(invalid.url, ["Hello there."])

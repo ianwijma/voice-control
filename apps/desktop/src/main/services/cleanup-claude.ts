@@ -20,7 +20,7 @@ export interface ClaudeCleanup extends CleanupEngine {
 
 const START_TIMEOUT_MS = 30_000
 const CLEAN_TIMEOUT_MS = 20_000
-const DEFAULT_MODEL = 'claude-haiku-5-5'
+const DEFAULT_MODEL = 'haiku'
 
 type LaunchOpts = Omit<CleanupOptions, 'signal'>
 
