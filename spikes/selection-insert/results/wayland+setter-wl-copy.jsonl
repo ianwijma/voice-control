@@ -1,0 +1,4 @@
+{"session": "wayland+setter-wl-copy", "app": "editor", "kind": "clip", "method": "save", "status": "info", "detail": "clipboard len=5 sha1=600a54de; selection len=0 sha1=da39a3ee", "at": "2026-12-14 16:15:43"}
+{"session": "wayland+setter-wl-copy", "app": "editor", "kind": "paste", "method": "mutter", "status": "pass", "detail": "clipboard by wl-copy; want 's2 paste mutter 90403912'; got 's2 paste mutter 90403912'", "at": "2026-12-14 16:15:47"}
+{"session": "wayland+setter-wl-copy", "app": "editor", "kind": "type", "method": "mutter", "status": "fail", "detail": "got ' Hllo, wrld  ok'", "at": "2026-12-14 16:15:49"}
+{"session": "wayland+setter-wl-copy", "app": "editor", "kind": "clip", "method": "restore", "status": "pass", "detail": "clipboard: restored (len=5 sha1=600a54de, attempts=1, readback ok per attempt=[True]); selection: restored (len=0 sha1=da39a3ee, attempts=1, readback ok per attempt=[True])", "at": "2026-12-14 16:15:51"}
