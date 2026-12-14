@@ -230,7 +230,7 @@ const runClean = async (raw: string): Promise<CleanResult> => {
     }
     const cold = await stage("clean-up: cold call", () => cleanOnce(session, raw))
     const warm: Array<CleanCall> = []
-    for (const text of [raw, ...WARM_TEXTS]) warm.push(await stage("clean-up: warm call", () => cleanOnce(session, text)))
+    for (const text of WARM_TEXTS) warm.push(await stage("clean-up: warm call", () => cleanOnce(session, text)))
     return { text: cold.text, startMs, cold, warm }
   } finally {
     session.kill("smoke test finished") // closes the Claude Code process so Node can exit
@@ -302,7 +302,7 @@ const main = async (): Promise<void> => {
   const rows: Array<[string, string]> = [
     ["stt first event", ms(stt.firstEventMs)],
     ["stt final EndOfTurn (since stream start)", ms(stt.finalMs)],
-    ["stt final after speech end", ms(stt.finalAfterSpeechMs)],
+    ["stt final after end of audio", ms(stt.finalAfterSpeechMs)],
     ["clean session start", ms(clean.startMs)],
     ["clean cold first token", ms(clean.cold.firstTokenMs)],
     ["clean cold total", ms(clean.cold.totalMs)],
