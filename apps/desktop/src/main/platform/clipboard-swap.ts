@@ -4,7 +4,17 @@ import { clipboard } from 'electron'
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
-export async function withClipboard<T>(fn: () => Promise<T>): Promise<T> {
+// Promise-chain mutex: each call saves, runs and restores before the next starts.
+let queue: Promise<unknown> = Promise.resolve()
+
+export function withClipboard<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queue.then(() => swap(fn))
+  // A failing call must not block the queue.
+  queue = run.catch(() => undefined)
+  return run
+}
+
+async function swap<T>(fn: () => Promise<T>): Promise<T> {
   const old = await clipboard.readText()
   try {
     return await fn()

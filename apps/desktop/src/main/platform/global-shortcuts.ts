@@ -16,8 +16,9 @@ export function createGlobalShortcuts() {
     register(id: ShortcutId, accel: Accelerator, onPress: () => void): void {
       const prev = map.get(id)
       if (prev && !paused) globalShortcut.unregister(prev.accel)
-      map.set(id, { accel, onPress })
+      if (prev) map.delete(id)
       if (!paused) grab(accel, onPress)
+      map.set(id, { accel, onPress })
     },
     unregister(id: ShortcutId): void {
       const cur = map.get(id)
@@ -28,10 +29,18 @@ export function createGlobalShortcuts() {
     pause(value: boolean): void {
       if (value === paused) return
       paused = value
+      const failures: string[] = []
       for (const { accel, onPress } of map.values()) {
         if (value) globalShortcut.unregister(accel)
-        else grab(accel, onPress)
+        else {
+          try {
+            grab(accel, onPress)
+          } catch (e) {
+            failures.push(e instanceof Error ? e.message : String(e))
+          }
+        }
       }
+      if (failures.length > 0) throw new Error(failures.join('; '))
     },
     dispose(): void {
       for (const { accel } of map.values()) globalShortcut.unregister(accel)
