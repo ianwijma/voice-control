@@ -67,7 +67,7 @@ export interface Settings {
     model: string
     /** Provider voice id. '' = provider default. */
     voice: string
-    /** Playback speed, 0.6 - 1.5 (Cartesia generation_config.speed). */
+    /** Playback speed, 0.6 - 1.5; the tts service clamps it to the chosen provider's range. */
     speed: number
     shortcut: Accelerator
     /**
@@ -283,6 +283,8 @@ export interface CleanupEngine {
 }
 
 export interface TtsOptions {
+  /** Omit = 'cartesia'. */
+  provider?: TtsProviderId
   apiKey: string
   model: string
   voice: string
@@ -296,7 +298,7 @@ export interface TtsOptions {
  * Provider errors are thrown from the iterator.
  */
 export interface TtsStream extends AsyncIterable<Pcm> {
-  /** Sample rate of this stream's PCM (per provider/model; Cartesia 24000). */
+  /** Sample rate of this stream's PCM (per provider/model; Cartesia and ElevenLabs 24000). */
   readonly sampleRate: number
 }
 

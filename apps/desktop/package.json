@@ -21,6 +21,7 @@
     "@pva/protocol": "workspace:*",
     "@pva/stt-deepgram": "workspace:*",
     "@pva/tts-cartesia": "workspace:*",
+    "@pva/tts-elevenlabs": "workspace:*",
     "effect": "catalog:",
     "ws": "catalog:",
     "zod": "catalog:"

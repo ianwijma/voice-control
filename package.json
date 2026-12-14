@@ -19,6 +19,7 @@
     "@pva/core": "workspace:*",
     "@pva/stt-deepgram": "workspace:*",
     "@pva/tts-cartesia": "workspace:*",
+    "@pva/tts-elevenlabs": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "tsx": "catalog:",
