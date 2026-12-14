@@ -36,7 +36,12 @@ const ELEVENLABS_FALLBACK_MODELS: CatalogItem[] = [
  * Models the multi-context WebSocket refuses (live check 2026-12-14: eleven_v3, eleven_v3_conversational,
  * eleven_v4, eleven_v4_turbo give no audio). Hidden so the picker never offers a model that cannot read aloud.
  */
-const ELEVENLABS_NO_STREAM = /^eleven_v[3-9]/
+const ELEVENLABS_NO_STREAM: ReadonlySet<string> = new Set([
+  'eleven_v3',
+  'eleven_v3_conversational',
+  'eleven_v4',
+  'eleven_v4_turbo',
+])
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -107,7 +112,7 @@ async function fetchElevenLabsModels(apiKey: string): Promise<CatalogItem[]> {
   const out: CatalogItem[] = []
   for (const m of body) {
     if (!isRecord(m) || typeof m['model_id'] !== 'string' || m['can_do_text_to_speech'] !== true) continue
-    if (ELEVENLABS_NO_STREAM.test(m['model_id'])) continue
+    if (ELEVENLABS_NO_STREAM.has(m['model_id'])) continue
     const name = typeof m['name'] === 'string' && m['name'] !== '' ? m['name'] : m['model_id']
     const langs = Array.isArray(m['languages']) ? m['languages'].length : 0
     out.push({

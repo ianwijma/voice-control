@@ -56,9 +56,11 @@ export function createTtsService(): TtsService {
     const provider = o.provider ?? DEFAULT_PROVIDER
     const entry = PROVIDERS[provider]
     if (!entry) throw unavailable(provider)
-    const speed = Number.isFinite(o.speed)
+    // ElevenLabs: speed 1 means "unset", so the voice's own saved settings are not overridden.
+    const clamped = Number.isFinite(o.speed)
       ? Math.min(entry.speed[1], Math.max(entry.speed[0], o.speed))
       : undefined
+    const speed = provider === 'elevenlabs' && clamped === 1 ? undefined : clamped
     const key = `${provider}|${o.apiKey}|${o.model}|${o.voice}|${speed}`
     if (built?.key === key) return built.tts
     if (built) {
@@ -142,7 +144,7 @@ export function createTtsService(): TtsService {
       if (failure !== undefined) throw toError(failure)
     } finally {
       ac.signal.removeEventListener('abort', onAbort)
-      // Early break / throw: interrupt so the package sends Cartesia `cancel`.
+      // Early break / throw: interrupt so the provider package cancels the stream.
       if (!done) void Effect.runPromise(Fiber.interrupt(fiber))
     }
   }

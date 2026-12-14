@@ -67,7 +67,7 @@ export interface Settings {
     model: string
     /** Provider voice id. '' = provider default. */
     voice: string
-    /** Playback speed, 0.6 - 1.5 (Cartesia generation_config.speed). */
+    /** Playback speed, 0.6 - 1.5; the tts service clamps it to the chosen provider's range. */
     speed: number
     shortcut: Accelerator
     /**
