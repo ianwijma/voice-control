@@ -87,14 +87,18 @@ export function buildSttPage(): HTMLElement {
   holdNote.hidden = true
   let holdMode = false
   let holdReason: string | null = null
+  let toggleFailed = false
   const showHoldNote = (): void => {
     holdNote.hidden = !(holdMode && holdReason !== null)
     if (holdReason !== null) {
-      holdNote.textContent = `Hold to talk is not active: ${holdReason}. Press to toggle is used instead.`
+      holdNote.textContent = toggleFailed
+        ? `Hold to talk is not active: ${holdReason}. Press to toggle could not be registered either, so the shortcut does nothing.`
+        : `Hold to talk is not active: ${holdReason}. Press to toggle is used instead.`
     }
   }
   const setHoldStatus = (st: HoldStatus): void => {
     holdReason = st.reason
+    toggleFailed = st.toggleFailed === true
     showHoldNote()
   }
   void window.vc.invoke('hold:status').then(setHoldStatus, () => {})

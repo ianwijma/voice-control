@@ -237,6 +237,20 @@ function failedMessage(stdout: string): string {
   return msg
 }
 
+/** True when the `--json` stdout holds a completed `agent_message` item (the model replied, even if empty). */
+function hasAgentMessage(stdout: string): boolean {
+  for (const line of stdout.split('\n')) {
+    if (!line.startsWith('{')) continue
+    try {
+      const ev = JSON.parse(line) as { type?: unknown; item?: { type?: unknown } }
+      if (ev.type === 'item.completed' && ev.item?.type === 'agent_message') return true
+    } catch {
+      // not an event line
+    }
+  }
+  return false
+}
+
 /** Error text built only from the failed-turn event (never stderr, never the dictation). */
 function failure(r: RunResult): Error {
   const errs = failedMessage(r.stdout)
@@ -363,7 +377,10 @@ export function createCodexCleanup(): CleanupEngine {
     }
     if (r.code !== 0) throw failure(r)
     if (r.out === null) throw new Error('Codex returned no text')
-    const cleaned = stripWrapper(r.out) // '' is trusted: nothing was left after clean-up
+    const cleaned = stripWrapper(r.out)
+    // '' is trusted only when the model replied (an agent_message event): codex exits 0 and writes an empty
+    // file when there was no reply at all, and that is a failure (raw text is kept).
+    if (cleaned === '' && !hasAgentMessage(r.stdout)) throw new Error('Codex returned no reply')
     if (level === 'none') noneOk.add(key)
     return cleaned
   }

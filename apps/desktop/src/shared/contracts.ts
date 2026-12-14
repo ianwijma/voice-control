@@ -394,6 +394,8 @@ export const IPC = {
 export interface HoldStatus {
   active: boolean
   reason: string | null
+  /** True when the press-to-toggle fallback also failed to register: the shortcut does nothing. */
+  toggleFailed?: boolean
 }
 
 /** Settings "Detected" chip / "Re-check" (row 18). Main calls engines[cli].detect(configDir). */

@@ -229,6 +229,7 @@ export function createClaudeCleanup(): ClaudeCleanup {
   const runTurn = (session: ClaudeSession, text: string, signal: AbortSignal | undefined): Promise<string> =>
     new Promise<string>((resolve, reject) => {
       let done = false
+      let sawAssistant = false
       const finish = (fn: () => void): void => {
         if (done) return
         done = true
@@ -260,12 +261,16 @@ export function createClaudeCleanup(): ClaudeCleanup {
           `<dictation>\n${text.replace(/<(\/?)\s*dictation\s*>/gi, '< $1dictation >')}\n</dictation>`,
           {
             message: (m) => {
+              if (m.type === 'assistant' && m.parent_tool_use_id === null) sawAssistant = true
               if (m.type !== 'result') return
               finish(() => {
                 session.endTurn()
-                // '' is trusted: nothing was left after clean-up. A non-string result is a failure.
+                // '' is trusted only when the model answered (a top-level assistant message was seen) and the
+                // turn succeeded: nothing was left after clean-up. Otherwise no reply = failure (raw text is kept).
                 if (m.subtype === 'success' && !m.is_error && typeof m.result === 'string') {
-                  resolve(stripWrapper(m.result))
+                  const cleaned = stripWrapper(m.result)
+                  if (cleaned === '' && !sawAssistant) reject(new Error('Claude Code returned no reply'))
+                  else resolve(cleaned)
                 } else reject(new Error(`Claude Code returned ${String(m.subtype)}`))
               })
             },

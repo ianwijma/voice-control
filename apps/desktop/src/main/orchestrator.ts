@@ -590,7 +590,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   // D41: hold status for the settings note.
   let holdStatus: HoldStatus = { active: false, reason: null }
   const setHoldStatus = (s: HoldStatus): void => {
-    if (holdStatus.active === s.active && holdStatus.reason === s.reason) return
+    if (
+      holdStatus.active === s.active &&
+      holdStatus.reason === s.reason &&
+      holdStatus.toggleFailed === s.toggleFailed
+    ) {
+      return
+    }
     holdStatus = s
     deps.onHoldStatus?.(s)
   }
@@ -653,6 +659,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             if (disposed || token !== holdToken) return // a newer step ran meanwhile
             await hold.unregister().catch((e: unknown) => log(`hold unregister failed: ${errMsg(e)}`))
             await registerToggleNow('toggle-stt', accel)
+            // The fallback itself failed: say so, the shortcut does nothing now.
+            if (registered['toggle-stt'] !== accel && !disposed && token === holdToken) {
+              setHoldStatus({ active: false, reason: friendlyHoldReason(reason), toggleFailed: true })
+            }
           })
         }
         const attempt = hold.register(accel, holdDown, holdUp, () => fallBack('hold binding lost')).then(
