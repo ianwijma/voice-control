@@ -1,6 +1,7 @@
 // Lane P1: Electron main entry (windows, tray, IPC, single instance). P3 replaces the command handlers.
 import { dirname, join } from 'node:path'
 import { cleanPartials } from '@pva/stt-sherpa'
+import appIcons from 'virtual:app-icons'
 import { fileURLToPath } from 'node:url'
 import {
   app,
@@ -47,9 +48,13 @@ const log = (msg: string): void => {
 
 const here = dirname(fileURLToPath(import.meta.url))
 
-// Tiny solid-colour PNG, resized to 16x16 for the tray (no icon file shipped yet).
-const TRAY_ICON_DATA_URL =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+// Tray: macOS wants 16 pt (32 px as the retina image). Linux tray hosts scale down, so they get one larger image.
+function trayIcon(): Electron.NativeImage {
+  if (process.platform !== 'darwin') return nativeImage.createFromDataURL(appIcons[48])
+  const icon = nativeImage.createFromDataURL(appIcons[16])
+  icon.addRepresentation({ scaleFactor: 2, dataURL: appIcons[32] })
+  return icon
+}
 
 // Overlay window: the 260x64 pill plus room for its `box-shadow: 0 10px 30px`
 // (40 px side margins, 30 px top, 46 px bottom).
@@ -148,6 +153,8 @@ function createSettingsWindow(): BrowserWindow {
     width: 960,
     height: 680,
     show: false,
+    // The window's own icon (Linux): shown where no installed .desktop entry matches, e.g. the AppImage or a run from source.
+    icon: nativeImage.createFromDataURL(appIcons[256]),
     webPreferences: webPreferencesFor('settings'),
   })
   // Closing settings destroys it (recreated on demand). Do not cancel 'close':
@@ -170,8 +177,7 @@ function showSettings(): void {
 }
 
 function createTray(): void {
-  const icon = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL).resize({ width: 16, height: 16 })
-  tray = new Tray(icon)
+  tray = new Tray(trayIcon())
   tray.setToolTip('voice-control')
   tray.setContextMenu(
     Menu.buildFromTemplate([

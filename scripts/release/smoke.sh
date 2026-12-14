@@ -76,7 +76,10 @@ required=(
   "opt/voice-control/chrome-sandbox"
   "opt/voice-control/resources/apparmor-profile"
   "usr/share/applications/com.voicecontrol.VoiceControl.desktop"
-  "usr/share/icons/hicolor/1024x1024/apps/voice-control.png"
+  # sizes the hicolor theme lists; a 1024x1024 directory is not one of them and shows no icon
+  "usr/share/icons/hicolor/48x48/apps/voice-control.png"
+  "usr/share/icons/hicolor/256x256/apps/voice-control.png"
+  "usr/share/icons/hicolor/512x512/apps/voice-control.png"
   # sherpa-onnx-node 2.0.4 and its own platform package
   "${r}/sherpa-onnx-node/package.json"
   "${r}/sherpa-onnx-linux-x64/sherpa-onnx.node"
