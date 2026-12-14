@@ -22,11 +22,11 @@
     { "id": "F", "phase": "P2", "title": "Lane F: Catalog + store", "status": "done", "note": "All lists print with real keys. Codex list fills in with lane G", "pr": "https://github.com/ianwijma/voice-control/pull/11", "updated": "2026-12-14" },
     { "id": "G", "phase": "P2", "title": "Lane G: Codex clean-up", "status": "done", "note": "Works, 8 models. Slower than Claude: 3.4-5.3 s per clean-up", "pr": "https://github.com/ianwijma/voice-control/pull/15", "updated": "2026-12-14" },
     { "id": "P3", "phase": "P3", "title": "Wire-up = MVP", "status": "done", "note": "Automated Wayland smoke passed. Manual checks open: docs/mvp-smoke.md", "pr": "https://github.com/ianwijma/voice-control/pull/18", "updated": "2026-12-14" },
-    { "id": "V0", "phase": "P4", "title": "Type as you go", "status": "in-progress", "note": "Needed: the S2 type check failed", "pr": "", "updated": "2026-12-14" },
-    { "id": "V2", "phase": "P4", "title": "ElevenLabs", "status": "in-progress", "note": "", "pr": "", "updated": "2026-12-14" },
-    { "id": "V3", "phase": "P4", "title": "Local sherpa STT/TTS", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "V0", "phase": "P4", "title": "Type as you go", "status": "done", "note": "Per-turn paste; accents arrive intact in Text Editor and terminal", "pr": "https://github.com/ianwijma/voice-control/pull/22", "updated": "2026-12-14" },
+    { "id": "V2", "phase": "P4", "title": "ElevenLabs", "status": "done", "note": "Live run proven from logs, 21 voices. Not listened to yet", "pr": "https://github.com/ianwijma/voice-control/pull/21", "updated": "2026-12-14" },
+    { "id": "V3", "phase": "P4", "title": "Local sherpa STT/TTS", "status": "done", "note": "Dictation and read-aloud work offline. STT 0.2 s, TTS first audio under 0.1 s warm", "pr": "https://github.com/ianwijma/voice-control/pull/24", "updated": "2026-12-14" },
     { "id": "V4", "phase": "P4", "title": "macOS voice", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
-    { "id": "V5", "phase": "P4", "title": "Favourites", "status": "in-progress", "note": "", "pr": "", "updated": "2026-12-14" },
-    { "id": "V6", "phase": "P4", "title": "Hold-to-talk", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" }
+    { "id": "V5", "phase": "P4", "title": "Favourites", "status": "done", "note": "Works in the voice and AI model pickers, kept after restart", "pr": "https://github.com/ianwijma/voice-control/pull/20", "updated": "2026-12-14" },
+    { "id": "V6", "phase": "P4", "title": "Hold-to-talk", "status": "done", "note": "Works on Wayland via the portal (one consent click). X11 and mac unverified", "pr": "https://github.com/ianwijma/voice-control/pull/23", "updated": "2026-12-14" }
   ]
 }

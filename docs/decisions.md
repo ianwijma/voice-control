@@ -42,3 +42,9 @@ Append only. Confirmed by the user.
 | 36 | 2026-12-14 | Default Codex model for clean-up is `gpt-6-luna`. | `apps/desktop/src/main/services/cleanup-codex.ts` |
 | 37 | 2026-12-14 | Default dictation shortcut is Ctrl+Shift+A (Ctrl+Alt+D clashes with GNOME's show-desktop). | `apps/desktop/src/shared/contracts.ts` |
 | 38 | 2026-12-14 | When AI clean-up fails, the raw transcript is still inserted and the pill briefly shows the error state, so the user knows it was not cleaned. | `apps/desktop/src/main/index.ts` |
+| 39 | 2026-12-14 | In type-as-you-go mode a failed clean-up of one sentence inserts the raw sentence; the error is shown once, at the end of the dictation. | `apps/desktop/src/main/orchestrator.ts` |
+| 40 | 2026-12-14 | An empty clean-up result is trusted: nothing is inserted and it is not an error (for example when only filler words were spoken). Narrows row 38, which stays for real failures (CLI error, timeout). | `apps/desktop/src/main/orchestrator.ts` |
+| 41 | 2026-12-14 | When hold-to-talk cannot register its shortcut, dictation falls back to press-to-toggle and settings shows a note that hold is not active and why. | `apps/desktop/src/renderer/settings/` |
+| 42 | 2026-12-14 | Hold-to-talk has no maximum hold time, also on X11 and macOS. | `docs/decisions.md` |
+| 43 | 2026-12-14 | Local read-aloud offers all 62 voice presets (26 Piper, 36 Kokoro), downloaded on demand. | `packages/tts-sherpa` |
+| 44 | 2026-12-14 | When there is no network, AI clean-up is skipped: the raw text is inserted right away and the pill shows the error state. No 20 s timeout wait. | `apps/desktop/src/main/orchestrator.ts` |
