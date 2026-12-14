@@ -1,0 +1,35 @@
+{
+  "name": "@voice-control/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "productName": "voice-control",
+  "desktopName": "com.voicecontrol.VoiceControl.desktop",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev -- --ozone-platform=x11 --no-sandbox",
+    "build": "electron-vite build",
+    "task": "bin/start --dev-task",
+    "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@pva/agent-claude-code": "workspace:*",
+    "@pva/core": "workspace:*",
+    "@pva/protocol": "workspace:*",
+    "@pva/stt-deepgram": "workspace:*",
+    "@pva/tts-cartesia": "workspace:*",
+    "effect": "catalog:",
+    "ws": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/ws": "catalog:",
+    "electron": "catalog:",
+    "electron-vite": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

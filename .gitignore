@@ -2,5 +2,6 @@ node_modules/
 out.wav
 *.tsbuildinfo
 dist/
+out/
 .env
 .env.*

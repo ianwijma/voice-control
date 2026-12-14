@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Application
+Name=Voice Control
+Exec=voice-control
+# Icon= (no icon installed yet)
+Terminal=false
+Categories=Utility;Accessibility;
+# Electron sets WM_CLASS from package.json desktopName (observed under --ozone-platform=x11).
+StartupWMClass=com.voicecontrol.VoiceControl
+X-GNOME-UsesNotifications=false
+Actions=ToggleStt;ToggleTts;Stop;
+
+[Desktop Action ToggleStt]
+Name=Toggle dictation
+Exec=voice-control --toggle-stt
+
+[Desktop Action ToggleTts]
+Name=Toggle read aloud
+Exec=voice-control --toggle-tts
+
+[Desktop Action Stop]
+Name=Stop
+Exec=voice-control --stop
