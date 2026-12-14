@@ -8,6 +8,9 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "start": "apps/desktop/bin/start",
+    "dev": "pnpm --filter @voice-control/desktop dev",
+    "typecheck": "tsc -p tsconfig.packages.json && pnpm --filter @voice-control/desktop typecheck",
     "smoke:providers": "tsx scripts/smoke-providers.ts"
   },
   "devDependencies": {

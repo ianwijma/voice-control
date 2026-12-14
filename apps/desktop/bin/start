@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Builds (unless forwarding a command to a running instance), then launches.
+set -euo pipefail
+
+SELF="$(readlink -f "$0")"
+BIN_DIR="$(dirname "$SELF")"
+APP_DIR="$(dirname "$BIN_DIR")"
+
+args=()
+command_flag=0
+for a in "$@"; do
+  [ "$a" = "--" ] && continue
+  case "$a" in
+    --toggle-stt | --toggle-tts | --stop) command_flag=1 ;;
+  esac
+  args+=("$a")
+done
+
+if [ "$command_flag" = 1 ] && [ -f "$APP_DIR/out/main/index.js" ]; then
+  : # fast forward to the running instance
+else
+  (cd "$APP_DIR" && node_modules/.bin/electron-vite build --logLevel warn)
+fi
+
+exec "$BIN_DIR/voice-control" "${args[@]}"

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Launcher: runs the built app with the right Electron flags for this machine.
+set -euo pipefail
+
+SELF="$(readlink -f "$0")"
+APP_DIR="$(dirname "$(dirname "$SELF")")"
+
+# Drop literal `--` args (pnpm start -- --toggle-stt).
+args=()
+for a in "$@"; do
+  [ "$a" = "--" ] || args+=("$a")
+done
+
+if [ ! -f "$APP_DIR/out/main/index.js" ]; then
+  echo "[vc] not built: run pnpm start (builds first)" >&2
+  exit 1
+fi
+
+# Real Electron binary (not the node shim in .bin): faster start, direct signals.
+ELECTRON="$(cd "$APP_DIR" && node -e 'console.log(require("electron"))')"
+flags=()
+
+if [ "$(uname -s)" = "Linux" ]; then
+  if [ "${XDG_SESSION_TYPE:-}" = "wayland" ]; then
+    flags+=("--ozone-platform=x11")
+  fi
+  if [ -z "${VC_FORCE_SANDBOX:-}" ]; then
+    SANDBOX="$(dirname "$ELECTRON")/chrome-sandbox"
+    if [ "$(stat -c '%U %a' "$SANDBOX" 2>/dev/null || true)" != "root 4755" ]; then
+      echo "[vc] chrome-sandbox not setuid root: running with --no-sandbox (see apps/desktop/README.md)" >&2
+      flags+=("--no-sandbox")
+    fi
+  fi
+fi
+
+exec "$ELECTRON" "$APP_DIR" "${flags[@]}" "${args[@]}"

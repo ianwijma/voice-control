@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'"
+    />
+    <title>TTS overlay</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+        overflow: hidden;
+        font-family: system-ui, sans-serif;
+      }
+      #pill {
+        box-sizing: border-box;
+        width: 280px;
+        height: 56px;
+        margin: 12px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 28px;
+        background: #14161c;
+        border: 2px solid #ffb340;
+        color: #fff;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="pill">TTS overlay</div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
