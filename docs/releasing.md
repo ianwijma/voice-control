@@ -96,7 +96,7 @@ CI only runs Linux headless. These need a person.
 
 ### Ubuntu 24.04: AppImage
 
-1. `chmod +x`, run it (FUSE 2 needed, else `--appimage-extract-and-run`). Note whether it starts without `--no-sandbox`, and with it.
+1. `chmod +x`, run it (FUSE 2 needed: `sudo apt install libfuse2t64`; else `--appimage-extract-and-run --ozone-platform=x11`). Note whether it starts without `--no-sandbox`, and with it.
 2. Settings opens, `--toggle-stt` from a second terminal (same AppImage path) shows the pill. GNOME shortcuts call `voice-control` from PATH, which an AppImage does not provide: add the symlink from the README (`ln -s ... ~/.local/bin/voice-control`) and check that `voice-control --toggle-stt` reaches the running app.
 
 ### macOS (both dmgs, never run)
