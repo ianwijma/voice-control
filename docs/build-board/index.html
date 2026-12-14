@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Voice Control build plan</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f6f7f9, #14161a);
+    --card: light-dark(#ffffff, #1e2127);
+    --text: light-dark(#1b1e23, #eceef2);
+    --muted: light-dark(#5a606b, #a3a9b5);
+    --line: light-dark(#d9dce2, #343944);
+    --todo: light-dark(#4b5563, #b4bac6);
+    --todo-bg: light-dark(#e8eaee, #2c3038);
+    --prog: light-dark(#9a4b00, #ffb86b);
+    --prog-bg: light-dark(#ffe8cf, #4a3318);
+    --rev: light-dark(#5b2bb3, #c8a8ff);
+    --rev-bg: light-dark(#eadfff, #38285a);
+    --done: light-dark(#0d6b3a, #6fe0a0);
+    --done-bg: light-dark(#d4f3e1, #17402b);
+    --focus: light-dark(#0b57d0, #8ab4ff);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 1rem;
+    font: 1.0625rem/1.6 system-ui, sans-serif;
+    letter-spacing: .01em;
+    background: var(--bg); color: var(--text);
+  }
+  main { max-width: 64rem; margin: 0 auto; }
+  h1 { font-size: 1.9rem; margin: .5rem 0; line-height: 1.2; }
+  h2 { font-size: 1.35rem; margin: 0; }
+  a { color: var(--focus); }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .small { font-size: .9rem; color: var(--muted); margin: .25rem 0; }
+  header { margin-bottom: 2rem; }
+  .counts { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0; }
+  .bar {
+    display: flex; height: 1.25rem; border-radius: .75rem; overflow: hidden;
+    background: var(--todo-bg); border: 1px solid var(--line);
+  }
+  .bar span { display: block; }
+  .bar .s-done { background: var(--done); }
+  .bar .s-in-review { background: var(--rev); }
+  .bar .s-in-progress { background: var(--prog); }
+  .filters { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1.25rem 0 0; }
+  .filters button {
+    font: inherit; padding: .5rem 1rem; min-height: 2.75rem;
+    border: 2px solid var(--line); border-radius: 2rem;
+    background: var(--card); color: var(--text); cursor: pointer;
+  }
+  .filters button[aria-pressed="true"] { border-color: var(--focus); font-weight: 700; }
+  .chip {
+    display: inline-flex; align-items: center; gap: .4rem;
+    padding: .2rem .75rem; border-radius: 2rem; font-weight: 600; font-size: .95rem;
+    white-space: nowrap;
+  }
+  .chip svg { width: 1em; height: 1em; flex: none; }
+  .chip.s-todo { color: var(--todo); background: var(--todo-bg); }
+  .chip.s-in-progress { color: var(--prog); background: var(--prog-bg); }
+  .chip.s-in-review { color: var(--rev); background: var(--rev-bg); }
+  .chip.s-done { color: var(--done); background: var(--done-bg); }
+  section.phase { margin: 2.5rem 0; }
+  .phase-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; margin-bottom: .75rem; }
+  .mode { color: var(--muted); font-size: .95rem; }
+  ul.items { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); }
+  li.item {
+    background: var(--card); border: 1px solid var(--line); border-radius: .75rem;
+    padding: 1rem; display: grid; gap: .5rem; align-content: start;
+  }
+  .item .top { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+  .item .id { font: 700 1.1rem ui-monospace, monospace; }
+  .item .title { font-weight: 600; }
+  .item p { margin: 0; color: var(--muted); }
+  .empty { color: var(--muted); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Voice Control build plan</h1>
+    <p>Plan: <a href="https://github.com/ianwijma/voice-control/blob/main/docs/build-plan.md" target="_blank" rel="noopener"><code>docs/build-plan.md</code></a></p>
+    <p class="small">The link works once PR #2 is merged.</p>
+    <p class="small">Last updated: <time id="updated">...</time></p>
+    <div class="counts" id="counts" aria-label="Counts per status"></div>
+    <div class="bar" id="bar" role="img" aria-label="Progress"></div>
+    <div class="filters" id="filters" role="group" aria-label="Filter by status"></div>
+  </header>
+  <div id="board" aria-live="polite">Loading...</div>
+</main>
+<script>
+  const STATUSES = [
+    { id: "todo", label: "To do", icon: '<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2"/>' },
+    { id: "in-progress", label: "In progress", icon: '<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"/>' },
+    { id: "in-review", label: "In review", icon: '<path d="M8 2l6 6-6 6-6-6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>' },
+    { id: "done", label: "Done", icon: '<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.5 8.2l2.4 2.4 4.6-4.8" fill="none" stroke="Canvas" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' }
+  ];
+  const byId = Object.fromEntries(STATUSES.map(s => [s.id, s]));
+  let data = null, filter = "all";
+
+  function el(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === "class") e.className = v; else e.setAttribute(k, v);
+    }
+    for (const k of kids) e.append(k);
+    return e;
+  }
+  function chip(id) {
+    const s = byId[id] || byId.todo;
+    const c = el("span", { class: "chip s-" + s.id });
+    c.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true">' + s.icon + "</svg>";
+    c.append(s.label);
+    return c;
+  }
+  function render() {
+    const items = data.items;
+    document.getElementById("updated").textContent = data.updated;
+    document.getElementById("updated").setAttribute("datetime", data.updated);
+
+    const counts = document.getElementById("counts");
+    counts.replaceChildren();
+    const bar = document.getElementById("bar");
+    bar.replaceChildren();
+    for (const s of STATUSES) {
+      const n = items.filter(i => i.status === s.id).length;
+      const box = el("div", {}, chip(s.id), " " + n);
+      box.style.fontWeight = "700";
+      counts.append(box);
+      if (n && s.id !== "todo") {
+        const seg = el("span", { class: "s-" + s.id });
+        seg.style.width = (100 * n / items.length) + "%";
+        bar.append(seg);
+      }
+    }
+    const done = items.filter(i => i.status === "done").length;
+    bar.setAttribute("aria-label", done + " of " + items.length + " done");
+
+    const filters = document.getElementById("filters");
+    filters.replaceChildren();
+    for (const f of [{ id: "all", label: "All" }, ...STATUSES]) {
+      const b = el("button", { type: "button", "aria-pressed": String(filter === f.id) }, f.label);
+      b.addEventListener("click", () => { filter = f.id; render(); });
+      filters.append(b);
+    }
+
+    const board = document.getElementById("board");
+    board.replaceChildren();
+    for (const p of data.phases) {
+      const list = items.filter(i => i.phase === p.id && (filter === "all" || i.status === filter));
+      const sec = el("section", { class: "phase", "aria-labelledby": "h-" + p.id });
+      const h = el("h2", { id: "h-" + p.id }, p.id + ": " + p.title);
+      sec.append(el("div", { class: "phase-head" }, h,
+        el("span", { class: "mode" }, p.mode === "parallel" ? "Runs in parallel" : "One after another")));
+      if (!list.length) { sec.append(el("p", { class: "empty" }, "Nothing here.")); }
+      const ul = el("ul", { class: "items" });
+      for (const i of list) {
+        const li = el("li", { class: "item" });
+        li.append(el("div", { class: "top" }, el("span", { class: "id" }, i.id), chip(i.status)));
+        li.append(el("div", { class: "title" }, i.title));
+        if (i.note) li.append(el("p", {}, i.note));
+        if (i.pr) {
+          const a = el("a", { href: i.pr, target: "_blank", rel: "noopener" }, "Pull request");
+          li.append(el("p", {}, a));
+        }
+        li.append(el("p", { class: "small" }, "Updated " + i.updated));
+        ul.append(li);
+      }
+      if (list.length) sec.append(ul);
+      board.append(sec);
+    }
+  }
+  fetch("./status.json", { cache: "no-store" })
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(d => { data = d; render(); })
+    .catch(e => { document.getElementById("board").textContent = "Could not load status.json (" + e.message + ")."; });
+</script>
+</body>
+</html>

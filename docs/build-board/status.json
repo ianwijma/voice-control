@@ -1,0 +1,32 @@
+{
+  "updated": "2026-12-14",
+  "plan": "docs/build-plan.md",
+  "phases": [
+    { "id": "P0", "title": "Spikes", "mode": "parallel" },
+    { "id": "P1", "title": "Scaffold + contracts", "mode": "serial" },
+    { "id": "P2", "title": "Build", "mode": "parallel" },
+    { "id": "P3", "title": "Wire-up (MVP)", "mode": "serial" },
+    { "id": "P4", "title": "v1", "mode": "parallel" }
+  ],
+  "items": [
+    { "id": "S1", "phase": "P0", "title": "Linux overlay + shortcuts", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "S2", "phase": "P0", "title": "Linux selection + insert", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "S3", "phase": "P0", "title": "macOS check", "status": "todo", "note": "Needs the user's Mac, may lag", "pr": "", "updated": "2026-12-14" },
+    { "id": "S4", "phase": "P0", "title": "Provider smoke", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "P1", "phase": "P1", "title": "Scaffold + contracts", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "A", "phase": "P2", "title": "Lane A: Overlay UI", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "B", "phase": "P2", "title": "Lane B: Settings UI", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "C", "phase": "P2", "title": "Lane C: Platform", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "D", "phase": "P2", "title": "Lane D: Dictation + Claude clean-up", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "E", "phase": "P2", "title": "Lane E: Read-aloud", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "F", "phase": "P2", "title": "Lane F: Catalog + store", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "G", "phase": "P2", "title": "Lane G: Codex clean-up", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "P3", "phase": "P3", "title": "Wire-up = MVP", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "V0", "phase": "P4", "title": "Type as you go", "status": "todo", "note": "Only if the S2 type check fails", "pr": "", "updated": "2026-12-14" },
+    { "id": "V2", "phase": "P4", "title": "ElevenLabs", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "V3", "phase": "P4", "title": "Local sherpa STT/TTS", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "V4", "phase": "P4", "title": "macOS voice", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "V5", "phase": "P4", "title": "Favourites", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "V6", "phase": "P4", "title": "Hold-to-talk", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" }
+  ]
+}

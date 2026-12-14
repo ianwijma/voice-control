@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Control - 01 Glass</title>
+<link rel="stylesheet" href="glass.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" stroke-linejoin="round"/></symbol>
+  <symbol id="i-tick" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 28 14"><path d="M1 7h25M20 1.5L26 7l-6 5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div class="page-head"><h1>01 · Glass</h1><span>Frosted dark glass, soft blur, thin rounded bars. Pills are draggable. Change --accent-stt / --accent-tts in :root or in Settings.</span></div>
+
+<section class="demo">
+  <h2>1 · Speech-to-text overlay (260 x 64)</h2>
+  <div class="desk stage" id="stage-stt">
+    <div class="ghost g1"></div><div class="ghost g2"></div><div class="ghost g3"></div>
+    <div class="pill" id="pill-stt" role="img" aria-label="Speech-to-text overlay"><canvas id="cv-stt"></canvas></div>
+  </div>
+  <div class="controls">
+    <div class="seg stt" id="ctl-stt">
+      <button aria-pressed="true" data-s="listening">Listening</button>
+      <button aria-pressed="false" data-s="processing">Processing</button>
+      <button aria-pressed="false" data-s="done">Done</button>
+    </div>
+    <span class="readout">drag the pill anywhere on the desktop (double-click resets)</span>
+  </div>
+</section>
+
+<section class="demo">
+  <h2>2 · Text-to-speech overlay (260 x 64)</h2>
+  <div class="desk stage" id="stage-tts">
+    <div class="ghost g1"></div><div class="ghost g2"></div><div class="ghost g3"></div>
+    <div class="pill" id="pill-tts" role="img" aria-label="Text-to-speech overlay"><canvas id="cv-tts"></canvas></div>
+  </div>
+  <div class="controls">
+    <div class="seg tts" id="ctl-tts">
+      <button aria-pressed="true" data-s="speaking">Speaking</button>
+      <button aria-pressed="false" data-s="paused">Paused</button>
+      <button aria-pressed="false" data-s="finished">Finished</button>
+    </div>
+    <span class="readout" id="ro-tts"></span>
+  </div>
+</section>
+
+<section class="demo">
+  <h2>3 · Settings (900 x 600)</h2>
+  <div class="desk settings-desk">
+    <div class="ghost" style="left:3%;top:10%;width:30%;height:60%"></div>
+    <div class="ghost" style="right:2%;top:30%;width:28%;height:62%"></div>
+    <div class="win" id="win">
+      <div class="titlebar"><i></i><i></i><i></i><b>Voice Control - Settings</b></div>
+      <div class="body">
+        <nav class="side" aria-label="Settings sections">
+          <button class="nav" data-page="stt" aria-current="false">Speech-to-text <svg><use href="#i-chev"/></svg></button>
+          <button class="nav" data-page="cleanup" aria-current="false">Text clean-up <svg><use href="#i-chev"/></svg></button>
+          <button class="nav" data-page="tts" aria-current="false">Text-to-speech <svg><use href="#i-chev"/></svg></button>
+          <button class="nav" data-page="ai" aria-current="page">AI model <svg><use href="#i-chev"/></svg></button>
+        </nav>
+        <div class="main" id="main">
+
+          <!-- ============ Speech-to-text ============ -->
+          <div class="page" id="page-stt" hidden>
+            <h3>Speech-to-text</h3>
+            <div class="label">Speech recognition</div>
+            <div class="pk" data-picker="stt"></div>
+
+            <div class="label">Provider keys</div>
+            <div class="row"><span data-keychip="dg"></span></div>
+            <div class="row" style="margin-top:8px"><button class="btn" data-keys-toggle="stt-keys">Manage keys</button><span class="note" style="margin:0">Parakeet v2 (local) needs no key.</span></div>
+            <div class="keys" id="stt-keys" data-keys="dg" hidden></div>
+
+            <div class="label">Global shortcut</div>
+            <div class="row rec" data-def="Ctrl + Alt + D"><input class="field" readonly aria-label="Global shortcut"><button class="btn rec-btn">Record</button><button class="btn clr-btn">Clear</button></div>
+            <p class="note">Click Record, then press the key combination. Works in any app.</p>
+
+            <div class="label">Dictation mode</div>
+            <div class="radios">
+              <label class="radio"><input type="radio" name="dmode" checked><i></i>Press to toggle (default)</label>
+              <label class="radio"><input type="radio" name="dmode"><i></i>Hold to talk</label>
+            </div>
+            <p class="note">Toggle: press once to start, again to stop. Hold: speak while the keys are down.</p>
+
+            <div class="label">Overlay colour</div>
+            <div class="colour" data-var="--accent-stt"></div>
+            <p class="note">Accent of the speech-to-text pill. Changes the pill above live.</p>
+          </div>
+
+          <!-- ============ Text clean-up ============ -->
+          <div class="page" id="page-cleanup" hidden>
+            <h3>Text clean-up (speech-to-text)</h3>
+            <p class="sub">An AI pass over the raw transcript before it is inserted.</p>
+            <div class="toggle"><span>Clean up dictated text</span><button class="sw" role="switch" aria-checked="true" aria-label="Clean up dictated text" id="sw-master"></button></div>
+            <div class="toggle indent"><span>Remove filler words (um, uh)</span><button class="sw" role="switch" aria-checked="true" aria-label="Remove filler words" data-sub></button></div>
+            <div class="toggle indent"><span>Fix backtracking / self-corrections</span><button class="sw" role="switch" aria-checked="true" aria-label="Fix backtracking" data-sub></button></div>
+            <div class="label">Custom system prompt</div>
+            <textarea class="field" id="cl-prompt" rows="4" aria-label="Custom system prompt">You clean up dictated text. Keep my wording and tone.
+Use British spelling. Never add new content.</textarea>
+            <p class="note">Added to the built-in rules above.</p>
+            <div class="label">Test</div>
+            <div class="pair">
+              <div class="col"><div class="label">Raw text</div><textarea class="field" id="cl-raw" rows="3" style="min-height:98px" aria-label="Raw text">um send it, no wait, Friday</textarea></div>
+              <svg class="arrow"><use href="#i-arrow"/></svg>
+              <div class="col"><div class="label">Cleaned text</div><div class="boxout" id="cl-out" aria-live="polite">Send it on Friday.</div></div>
+            </div>
+            <div class="row" style="margin-top:10px"><button class="btn go" id="cl-run">Run test</button><span class="note" style="margin:0">Uses the AI model chosen in the AI model tab.</span></div>
+          </div>
+
+          <!-- ============ Text-to-speech ============ -->
+          <div class="page" id="page-tts" hidden>
+            <h3>Text-to-speech</h3>
+            <div class="label">Voice</div>
+            <div class="pk" data-picker="tts"></div>
+
+            <div class="label">Provider keys</div>
+            <div class="row"><span data-keychip="ca"></span><span data-keychip="el"></span></div>
+            <div class="row" style="margin-top:8px"><button class="btn" data-keys-toggle="tts-keys">Manage keys</button><span class="note" style="margin:0">Piper / Kokoro and macOS voice need no key.</span></div>
+            <div class="keys" id="tts-keys" data-keys="ca,el" hidden></div>
+
+            <div class="label">Speed</div>
+            <div class="range"><input type="range" id="speed" min="0.5" max="2" step="0.1" value="1" aria-label="Speed"><output id="speed-o" for="speed">1.0x</output></div>
+            <p class="note">0.5x to 2.0x</p>
+
+            <div class="label">Global shortcut</div>
+            <div class="row rec" data-def="Ctrl + Alt + S"><input class="field" readonly aria-label="Global shortcut"><button class="btn rec-btn">Record</button><button class="btn clr-btn">Clear</button></div>
+            <p class="note">Click Record, then press the key combination. Works in any app.<br>While speaking: shortcut again = pause / resume. Esc = stop.</p>
+
+            <div class="label">Overlay colour</div>
+            <div class="colour" data-var="--accent-tts"></div>
+            <p class="note">Accent of the text-to-speech pill. Changes the pill above live.</p>
+          </div>
+
+          <!-- ============ AI model ============ -->
+          <div class="page" id="page-ai">
+            <h3>AI model</h3>
+            <p class="sub">Local CLIs used for text clean-up. No API key needed here: each CLI is already signed in.</p>
+            <div class="label" style="margin-top:0">Local CLIs</div>
+            <div id="clis">
+              <div class="cli" data-cli="cl"><span class="name">Claude</span><input class="field" placeholder="~/.claude-work" aria-label="Claude config folder"><button class="btn">Browse</button><span class="chip ok">Detected</span><button class="btn recheck">Re-check</button></div>
+              <div class="cli" data-cli="cx"><span class="name">Codex</span><input class="field" placeholder="~/.codex-work" aria-label="Codex config folder"><button class="btn">Browse</button><span class="chip bad">Not found</span><button class="btn recheck">Re-check</button></div>
+            </div>
+            <p class="note" style="margin-bottom:0">The model list is loaded from each CLI using this folder. Folder is optional.</p>
+            <div class="label">Model</div>
+            <div class="pk" data-picker="ai" data-open="true"></div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script src="overlays.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>
