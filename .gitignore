@@ -3,5 +3,7 @@ out.wav
 *.tsbuildinfo
 dist/
 out/
+# Generated from assets/icon.svg for the release builds (scripts/release/icon.mjs).
+apps/desktop/build/icon.png
 .env
 .env.*

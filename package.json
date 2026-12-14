@@ -11,6 +11,8 @@
     "start": "apps/desktop/bin/start",
     "dev": "pnpm --filter @voice-control/desktop dev",
     "task": "apps/desktop/bin/start --dev-task",
+    "test": "pnpm -r --if-present test",
+    "test:release": "node --test scripts/release/*.test.mjs",
     "typecheck": "tsc -p tsconfig.packages.json && pnpm --filter @voice-control/desktop typecheck",
     "smoke:providers": "tsx scripts/smoke-providers.ts"
   },

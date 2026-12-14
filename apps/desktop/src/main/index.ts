@@ -37,6 +37,7 @@ import { emitCommand, onCommand, parseCommandFlags } from './commands'
 import type { DevContext, DevTask } from './dev/types'
 import { createOrchestrator, type Orchestrator } from './orchestrator'
 import { createHoldShortcut, type HoldShortcut } from './platform/hold'
+import { needsX11Relaunch, spawnX11Relaunch } from './platform/ozone'
 import { createServices, type Services } from './services'
 import { warmLocalStt } from './services/stt'
 
@@ -228,6 +229,16 @@ function main(): void {
   const wantsLock = !isDevTask || process.argv.includes('--dev-lock')
   if (wantsLock && !app.requestSingleInstanceLock()) {
     app.quit()
+    return
+  }
+
+  // Packaged build on Wayland: restart with --ozone-platform=x11 (the dev launcher does this in a shell script). Done
+  // after the lock, so a second `voice-control --toggle-stt` still forwards to the running instance and exits above.
+  if (needsX11Relaunch({ isPackaged: app.isPackaged, platform: process.platform, sessionType: process.env['XDG_SESSION_TYPE'], argv: process.argv })) {
+    log('wayland session: restarting with --ozone-platform=x11')
+    app.releaseSingleInstanceLock()
+    spawnX11Relaunch()
+    app.exit(0)
     return
   }
 
