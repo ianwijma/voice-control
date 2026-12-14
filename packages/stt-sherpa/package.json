@@ -8,14 +8,24 @@
   },
   "scripts": {
     "check": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "download-models": "tsx scripts/download-models.ts",
+    "measure": "tsx scripts/measure.ts",
+    "false-triggers": "tsx scripts/false-triggers.ts",
     "load-check": "electron scripts/load-check.cjs"
   },
   "dependencies": {
+    "@pva/core": "workspace:*",
+    "effect": "catalog:",
+    "@effect/platform-node": "catalog:",
     "sherpa-onnx-node": "2.0.4"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "electron": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "tsx": "catalog:"
   }
 }

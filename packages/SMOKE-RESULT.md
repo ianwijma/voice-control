@@ -79,3 +79,30 @@ Gotchas:
 - Warm-session variance is high: warm calls took 1.0-2.1 s in these runs (2.9 s in an earlier pass); the median is about 1.2-1.3 s. Cold start (about 0.3 s spawn) plus first call is 1.9-2.0 s. Open the session early in the app.
 - Deepgram removes some fillers itself ("Um", "uh"), so the clean-up mostly handled the repeated "the the".
 - Cartesia: first audio 87-365 ms after the request in these runs (87 ms in the best run; earlier passes saw 88-95 ms and 407 ms). The fast figures assume an already open socket, which the 1 s sleep does not guarantee.
+
+## V3: local sherpa packages (2026-12-14)
+
+`packages/stt-sherpa` and `packages/tts-sherpa` are copied from `personal-voice-assistance` origin/main (checked
+byte for byte with `cmp`). Deviations from verbatim:
+
+- Both `package.json`: `sherpa-onnx-node` 2.0.4 (was 2.0.1). `stt-sherpa` keeps its skeleton's `scripts/load-check.cjs`
+  and `load-check` script; its `package.json` is otherwise the reuse one with the skeleton's catalog devDependencies.
+- `tts-sherpa` keeps the `sherpa-onnx-node-v1` alias (`npm:sherpa-onnx-node@1.13.8`); `apps/desktop` gets the same alias.
+- No source edits.
+
+**Piper on 2.0.4: does not work** (plain Node, `en_US-lessac-medium`): `--vits-data-dir is deprecated and ignored in
+sherpa-onnx >= v2.0.0` then `Failed to convert 'Sure, I can do that.' to token IDs` / `TTS generation produced no
+audio`. `sherpa-onnx-node-v1` 1.13.8 with the same model: 27136 samples at 22050 Hz (1.23 s). So the alias stays.
+
+**v1 in Electron 45.7.0 (forked child as Engine does it, `pnpm task sherpa-load`): loads, cannot generate.** The child
+(`engine-host.mjs` from `out/main`) loads the module and the model and reports ready, but every `generate*` call fails:
+`generateAsync` -> `TTS settlement failed`, `generate` (sync) -> `External buffers are not allowed` (Electron's V8
+memory cage refuses the external sample buffer). Same under plain `ELECTRON_RUN_AS_NODE=1 electron x.mjs`, and the same
+with Kokoro on `sherpa-onnx-node` 2.0.4 (`TTS settlement failed`). Plain Node 22 works for all three. STT is not affected
+(it returns strings): the STT worker thread transcribed `fixtures/hello.wav` from `out/main` with Parakeet v2.
+
+**Bundled `.mjs` helpers**: `electron.vite.config.ts` plugin `copy-sherpa-helpers` emits `worker.mjs`, `agc.mjs`,
+`decodeQueue.mjs`, `recognizerCore.mjs`, `turnAudio.mjs` and `engine-host.mjs` to both `out/main/` and `out/main/chunks/`
+(after bundling `new URL('./x.mjs', import.meta.url)` is relative to the chunk holding the package code), and fails the
+build on a name collision. Proof: `pnpm task sherpa-load` with `VC_MODELS_DIR` and `VC_STT_WAV` ran the STT worker and
+the TTS child from `out/main`.

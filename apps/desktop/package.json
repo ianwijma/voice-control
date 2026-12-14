@@ -23,8 +23,10 @@
     "@pva/stt-sherpa": "workspace:*",
     "@pva/tts-cartesia": "workspace:*",
     "@pva/tts-elevenlabs": "workspace:*",
+    "@pva/tts-sherpa": "workspace:*",
     "effect": "catalog:",
     "sherpa-onnx-node": "2.0.4",
+    "sherpa-onnx-node-v1": "npm:sherpa-onnx-node@1.13.8",
     "uiohook-napi": "^1.5.5",
     "ws": "catalog:",
     "zod": "catalog:"
