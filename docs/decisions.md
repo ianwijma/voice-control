@@ -21,4 +21,5 @@ Append only. Confirmed by the user.
 | 16 | 2026-12-14 | The speech model of a hosted text-to-speech provider (for example Cartesia `sonic-3.6`) is a dropdown inside the picker, for the selected provider. | `docs/wireframes/settings-3-tts-picker.*` |
 | 17 | 2026-12-14 | Correction to row 7: ElevenLabs is already built in the assistant project (`main`), so it is not new work. | - |
 | 18 | 2026-12-14 | AI model: the config folder (and CLI detected status) sits on the settings page, outside the picker. The picker uses the local CLI with that config folder to load the models it lists. | `docs/wireframes/settings-4-ai-model*` |
+| 19 | 2026-12-14 | Visual style: of the ten explorations in `docs/designs/`, only "01 glass" (frosted dark glass pill, thin rounded bars) is kept and refined. The other nine are dropped as directions. | `docs/designs/01-glass/` |
 | 8 | 2026-12-14 | AI models for text clean-up: Claude and Codex, both through the local CLI/subscription, both in the first version. Default Claude model is Haiku 5.5. Codex is new work, not in the assistant project. | `docs/wireframes/settings-4-ai-model.*` |
