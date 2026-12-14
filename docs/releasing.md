@@ -75,7 +75,7 @@ TARGET=linux-x86_64 VERSION=0.0.0 scripts/release/package.sh   # build, copy to 
 shellcheck scripts/release/*.sh
 ```
 
-`pnpm test` has failures that are not from the release process (tests in `packages/core` import a `store-sqlite` package that is not in this repo, `packages/agent-claude-code` compares files with sibling adapters that are not here). The plan job runs it, so fix or drop them before the first release.
+`pnpm test` excludes two `packages/core` files (`OffThread`, `RiskLatency`: they import a `store-sqlite` package that is not in this repo; see `packages/core/vitest.config.ts`) and skips one case in `packages/agent-claude-code/test/proxyLeaks.test.ts` (it compares `redact.ts` and `leaks.ts` with `packages/llm-openai-compatible`, which is not in this repo).
 
 Run a build without installing: `apps/desktop/dist/linux-unpacked/voice-control --no-sandbox --user-data-dir=<tmp>` with temp `VC_SETTINGS_DIR` and `VC_MODELS_DIR`, and `VC_TEST_NO_GNOME_BINDINGS=1` (otherwise the app rewrites your GNOME shortcuts).
 
