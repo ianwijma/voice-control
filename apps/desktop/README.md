@@ -26,12 +26,24 @@
 
 ## Dev tasks
 
-Run one lane's check without the full app flow (always builds first; runs beside a running app, no single-instance lock; settings window stays hidden):
+Run one lane's check without the full app flow (always builds first; runs beside a running app, no single-instance lock unless `--dev-lock`; settings window stays hidden):
 
 - `pnpm task <name>` (root) or `pnpm --filter @voice-control/desktop task <name>`; also `--dev-task=<name>`.
 - The app quits when the task finishes, unless the task returns `'keep-open'`. Unknown name: lists the available names, exit code 1.
 - Tasks live in `src/main/dev/<name>.ts` (default export `DevTask`, see `dev/types.ts`). Current: `overlay-demo`, `platform`, `dictation`, `read-aloud`, `catalog`, `codex`, `bundle-check`.
 - Lanes only add or edit their own `dev/*.ts`; never `package.json` or the lockfile.
+- `--dev-lock` (e.g. `pnpm task platform --dev-lock`): the task takes the single-instance lock, so a GNOME shortcut's `voice-control --toggle-stt` reaches it and is emitted on the command bus (`onCommand` from `main/commands.ts`). Quit the real app first. In task mode main registers no command handlers of its own.
+
+## Commands and shortcuts (single dispatch path)
+
+- All commands go through the bus in `main/commands.ts`. Emitters: second-instance flags, first-instance argv, and the `onPress` main passes to `platform.registerShortcut` (always `() => emitCommand(cmd)`).
+- Only main (or a dev task) subscribes. Platform code never subscribes.
+- X11/mac: the key grab calls `onPress`. Wayland: `registerShortcut` only writes the GNOME binding that runs `voice-control --<cmd>`; it never calls `onPress`.
+- Shortcut recorder: settings calls `shortcuts:pause` (true while recording, false after) so an already-bound combo can be recorded; main calls `platform.pauseShortcuts`.
+
+## Audio worklets
+
+- Overlay CSP is `default-src 'self'`: `blob:`/`data:` worklets are blocked. Ship each AudioWorklet (mic, player) as its own file and load it via a Vite URL import (`./x-worklet.ts?worker&url`). Do not relax the CSP.
 
 ## Bundling
 
@@ -98,3 +110,22 @@ Level source: overlay-local (mic / player report level and progress inside the o
 - `ai:detect` (`AiDetectRequest` -> boolean): runs `engines[cli].detect(configDir)`.
 - `cleanup:test` (`CleanupTestRequest` -> string): cleans the text with the saved AI + clean-up settings.
 - `dialog:pick-folder` (`PickFolderRequest` -> path or null): native folder dialog.
+- `shortcuts:pause` (boolean -> void): shortcut recorder; main calls `platform.pauseShortcuts`.
+
+## Contract additions beyond the plan
+
+The plan's "Shared contracts" table, plus (all in `src/shared/contracts.ts` unless noted):
+
+- IPC: `keys:status`, `settings:changed` (main -> all windows), `stt:mic` (`SttMicEvent`; 'stopped' after the last pcm), `tts:playback` (`TtsPlaybackEvent`: real playback end + progress), `ai:detect`, `cleanup:test`, `dialog:pick-folder`, `shortcuts:pause`.
+- Typed IPC maps `MainToRenderer` / `RendererToMain` / `InvokeChannels`, `VcApi` (`window.vc`), per-window `WINDOW_SCOPES` + `WINDOW_ARG_PREFIX`.
+- `tts:pcm` payload `TtsPcmChunk {pcm, sampleRate, end}`; `TtsService.speak` returns `TtsStream` (with `sampleRate`).
+- `CommandId` + `COMMAND_FLAGS`; `ShortcutId` adds `'esc'` (separate from fallback `'stop'`); `Settings.tts.stopShortcut` ('' = none).
+- `Platform.init()` / `dispose()` / `unregisterShortcut()` / `pauseShortcuts()`; single dispatch path via the command bus.
+- `ReasoningLevel` adds `minimal`/`xhigh`; `REASONING_ORDER`; per-model `CatalogItem.reasoningLevels`.
+- `SttOptions`, `TtsOptions`, `CleanupOptions`; `SttSession.onError` / `cancel()`; `signal?: AbortSignal` on clean-up and TTS options.
+- `SettingsStore`, `CatalogService`, `CatalogQuery` (`kind`, `provider`, `model`, `refresh`).
+- `Pcm = Uint8Array`, `MIC_SAMPLE_RATE`; `TtsOverlayState.message?`.
+- Level/progress are overlay-local (mic/player); `level`/`progress` from main are always 0.
+- `renderer/boot/types.ts` (frozen too): mic (`StartMic`), player (`CreatePlayer`), UI (`MountSttOverlay` / `MountTtsOverlay`) interfaces; `renderer/boot/*-overlay.ts` hold the glue.
+- Interpretations: provider unions include v1 ids; defaults from the mock-up (Ctrl+Alt+D / Ctrl+Alt+S, #5ea8ff / #ffb340), clean-up on, Claude Haiku 5.5 with reasoning 'none'; '' folder/voice = default; app id `com.voicecontrol.VoiceControl`.
+- Not yet covered (v1): STT test in settings, voice preview, favourites, model downloads, hold-to-talk.

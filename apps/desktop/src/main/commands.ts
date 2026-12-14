@@ -1,4 +1,8 @@
 // Lane P1: tiny command bus (CLI flags / shortcuts -> handlers). Stub from P1.
+// Single dispatch path: emitters are main's second-instance handler, main's
+// first-instance argv, and the onPress main passes to platform.registerShortcut.
+// The only subscriber is main/index.ts (P1 handlers now, P3 orchestration
+// later) or a dev task. Platform implementations never subscribe.
 import { COMMAND_FLAGS, type CommandId } from '../shared/contracts'
 
 const handlers = new Map<CommandId, Set<() => void>>()

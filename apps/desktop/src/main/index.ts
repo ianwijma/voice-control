@@ -215,8 +215,10 @@ function main(): void {
   const taskName = devTaskName(process.argv)
   const isDevTask = taskName !== null
 
-  // A dev task runs beside an already running app, so it skips the lock.
-  if (!isDevTask && !app.requestSingleInstanceLock()) {
+  // A dev task runs beside an already running app, so it skips the lock, unless
+  // it passes --dev-lock (then 2nd-instance flags such as --toggle-stt reach it).
+  const wantsLock = !isDevTask || process.argv.includes('--dev-lock')
+  if (wantsLock && !app.requestSingleInstanceLock()) {
     app.quit()
     return
   }
@@ -276,7 +278,16 @@ function main(): void {
     services = createServices()
     const svc = services
     // Dev tasks run beside the real app: do not touch its global shortcut bindings.
-    if (!isDevTask) await svc.platform.init()
+    // A failing or hanging init must not block the windows or queued commands.
+    if (!isDevTask) {
+      const timeout = new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 5000))
+      try {
+        const r = await Promise.race([svc.platform.init(), timeout])
+        if (r === 'timeout') log('platform.init timed out after 5 s; continuing')
+      } catch (err) {
+        log(`platform.init failed: ${err instanceof Error ? err.message : String(err)}; continuing`)
+      }
+    }
 
     windows['stt-overlay'] = createOverlay('stt-overlay', 'overlay-stt', OVERLAY_BOTTOM_MARGIN)
     // TTS window sits directly above the STT window (no overlap).
@@ -326,6 +337,9 @@ function main(): void {
           : await dialog.showOpenDialog(options)
       return result.canceled ? null : (result.filePaths[0] ?? null)
     })
+    ipcMain.handle(IPC.shortcutsPause, (_e, paused: boolean) =>
+      svc.platform.pauseShortcuts(paused),
+    )
     ipcMain.on(IPC.sttPcm, () => {
       // P3
     })
@@ -339,7 +353,8 @@ function main(): void {
       // P3
     })
 
-    // P1 command handlers (P3 replaces them).
+    // P1 command handlers (P3 replaces them). Main is the only bus subscriber;
+    // in dev-task mode the task is, so these are skipped there.
     const toggle = (id: WindowId, channel: 'stt:state' | 'tts:state', shown: unknown, hidden: unknown): void => {
       const win = windows[id]
       const show = !win.isVisible()
@@ -350,17 +365,17 @@ function main(): void {
       else send(id, channel, payload as TtsOverlayState)
       log(`command ${id === 'stt-overlay' ? 'toggle-stt' : 'toggle-tts'} -> ${id} visible=${show}`)
     }
-    onCommand('toggle-stt', () => {
+    if (!isDevTask) onCommand('toggle-stt', () => {
       const listening: SttOverlayState = { state: 'listening', level: 0 }
       const hidden: SttOverlayState = { state: 'hidden', level: 0 }
       toggle('stt-overlay', IPC.sttState, listening, hidden)
     })
-    onCommand('toggle-tts', () => {
+    if (!isDevTask) onCommand('toggle-tts', () => {
       const speaking: TtsOverlayState = { state: 'speaking', level: 0, progress: 0 }
       const hidden: TtsOverlayState = { state: 'hidden', level: 0, progress: 0 }
       toggle('tts-overlay', IPC.ttsState, speaking, hidden)
     })
-    onCommand('stop', () => {
+    if (!isDevTask) onCommand('stop', () => {
       windows['stt-overlay'].hide()
       windows['tts-overlay'].hide()
       log('command stop -> stt-overlay visible=false')

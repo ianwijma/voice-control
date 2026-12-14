@@ -213,8 +213,21 @@ export interface Platform {
   init(): Promise<void>
   /** Called by main on quit and on SIGTERM/SIGINT: remove every binding this app added. */
   dispose(): Promise<void>
+  /**
+   * Single dispatch path: main always passes `onPress = () => emitCommand(cmd)`
+   * and handles commands only via the command bus (main/commands.ts).
+   * X11/mac: call onPress from the key grab. Wayland: only write the GNOME
+   * binding that runs `voice-control --<cmd>`; the 2nd instance's flag reaches
+   * the bus via main's second-instance handler. Wayland must NOT call onPress
+   * and must NOT subscribe to the bus (that would fire the command twice).
+   */
   registerShortcut(id: ShortcutId, accel: Accelerator, onPress: () => void): Promise<void>
   unregisterShortcut(id: ShortcutId): Promise<void>
+  /**
+   * Settings shortcut recorder: true = temporarily release every registered
+   * shortcut so an already-bound combo can be recorded; false = restore them.
+   */
+  pauseShortcuts(paused: boolean): Promise<void>
   readSelection(): Promise<string>
   pasteText(text: string): Promise<void>
   typeText(text: string): Promise<void>
@@ -326,6 +339,7 @@ export const IPC = {
   aiDetect: 'ai:detect',
   cleanupTest: 'cleanup:test',
   dialogPickFolder: 'dialog:pick-folder',
+  shortcutsPause: 'shortcuts:pause',
 } as const
 
 /** Settings "Detected" chip / "Re-check" (row 18). Main calls engines[cli].detect(configDir). */
@@ -416,6 +430,8 @@ export interface InvokeChannels {
   'cleanup:test': { req: CleanupTestRequest; res: string }
   /** Resolves with the chosen absolute folder, or null if cancelled. */
   'dialog:pick-folder': { req: PickFolderRequest; res: string | null }
+  /** Shortcut recorder start (true) / end (false). Main calls platform.pauseShortcuts. */
+  'shortcuts:pause': { req: boolean; res: void }
 }
 
 /** What preload exposes as `window.vc`. Renderer code uses only this. */
@@ -468,6 +484,7 @@ export const WINDOW_SCOPES: Record<WindowId, WindowScope> = {
       'ai:detect',
       'cleanup:test',
       'dialog:pick-folder',
+      'shortcuts:pause',
     ],
   },
 }
