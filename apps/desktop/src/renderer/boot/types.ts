@@ -7,7 +7,7 @@
 //        other state -> handle.stop() (resolves after the last onChunk) -> --stt:mic stopped-->
 //   TTS: main --tts:pcm--> boot -> player.push;  main --tts:control--> player.control
 //        player.onState -> boot --tts:playback--> main and view.setProgress
-//        player.onLevel -> view.setLevel;  view.onControl (pill click) --tts:control--> main
+//        player.onLevel -> view.setLevel;  view.onControl (unused: the pill has no click action) --tts:control--> main
 //   Both: accent from settings:get and settings:changed -> view.setAccent
 import type {
   Accent,

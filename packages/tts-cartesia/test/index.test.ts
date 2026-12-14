@@ -145,6 +145,32 @@ describe("Cartesia Tts", () => {
       }).pipe(Effect.provide(layer(options(server.port))))
     }))
 
+  const firstMessage = (extra: Partial<CartesiaOptions>) =>
+    Effect.gen(function*() {
+      const server = yield* mockServer
+      return yield* Effect.gen(function*() {
+        const tts = yield* Tts
+        yield* server.conns.take()
+        const feed = yield* clauseFeed
+        yield* startTurn(tts, Stream.fromQueue(feed))
+        yield* Queue.offer(feed, "Hello there.")
+        return yield* server.messages.take()
+      }).pipe(Effect.provide(layer(options(server.port, extra))))
+    })
+
+  it.live("sends generation_config.speed when set, clamped to 0.6-1.5", () =>
+    Effect.gen(function*() {
+      assert.deepStrictEqual((yield* firstMessage({ speed: 1.2 })).generation_config, { speed: 1.2 })
+      assert.deepStrictEqual((yield* firstMessage({ speed: 0.5 })).generation_config, { speed: 0.6 })
+      assert.deepStrictEqual((yield* firstMessage({ speed: 3 })).generation_config, { speed: 1.5 })
+    }))
+
+  it.live("omits generation_config when speed is unset or 1", () =>
+    Effect.gen(function*() {
+      assert.strictEqual("generation_config" in (yield* firstMessage({})), false)
+      assert.strictEqual("generation_config" in (yield* firstMessage({ speed: 1 })), false)
+    }))
+
   it.live("streams three clauses as continuations of one context, attributing audio by flush", () =>
     Effect.gen(function*() {
       const server = yield* mockServer

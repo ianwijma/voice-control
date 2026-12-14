@@ -11,6 +11,7 @@ export const KEY_NAMES: Record<KeyProvider, string> = {
 let status: KeyStatus = { deepgram: false, cartesia: false, elevenlabs: false }
 let loaded = false
 let failed = false
+let weak = false
 const subs = new Set<() => void>()
 
 export function keyStatus(): KeyStatus {
@@ -38,6 +39,8 @@ function publish(next: KeyStatus): void {
 }
 
 export async function loadKeys(): Promise<void> {
+  // Weak protection (no system keyring) is a warning only; a failed read counts as "not weak".
+  weak = await window.vc.invoke('keys:weak').catch(() => false)
   try {
     publish(await window.vc.invoke('keys:status'))
   } catch (e) {
@@ -126,9 +129,16 @@ export function keysSection(id: string, providers: KeyProvider[], note: string):
   toggle.addEventListener('click', () => {
     box.hidden = !box.hidden
   })
+  const warning = el('div', {
+    class: 'note warn',
+    role: 'status',
+    text: 'Keys are weakly protected on this machine (no system keyring).',
+    hidden: !weak,
+  })
   return [
     el('div', { class: 'label', text: 'Provider keys' }),
     el('div', { class: 'row' }, ...providers.map(keyChip)),
+    warning,
     el('div', { class: 'row spaced' }, toggle, el('span', { class: 'note inline', text: note })),
     box,
   ]

@@ -6,15 +6,10 @@ import { createPill } from '../ui/pill'
 export const mountTtsOverlay: MountTtsOverlay = (root) => {
   const pill = createPill(root, 'tts')
   let control: ((c: TtsControl) => void) | null = null
-  let state: string = 'hidden'
-  // A click toggles pause / resume; Esc (shortcut, handled by main) stops.
-  pill.onClick(() => {
-    if (state === 'speaking') control?.('pause')
-    else if (state === 'paused') control?.('resume')
-  })
+  // The pill only reacts to dragging (decision 29). Pause / resume is the shortcut,
+  // Esc (handled by main) stops; nothing is sent to main from a click.
   return {
     setState: (s) => {
-      state = s.state
       pill.setState(s.state, s.message)
     },
     setLevel: (level) => pill.setLevel(level),

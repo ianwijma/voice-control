@@ -116,8 +116,8 @@ export function buildTtsPage(): HTMLElement {
   const speed = el('input', {
     type: 'range',
     id: 'speed',
-    min: 0.5,
-    max: 2,
+    min: 0.6,
+    max: 1.5,
     step: 0.1,
     value: 1,
     'aria-label': 'Speed',
@@ -126,7 +126,7 @@ export function buildTtsPage(): HTMLElement {
   const paintSpeed = (v: number): void => {
     speed.value = String(v)
     speedOut.textContent = `${v.toFixed(1)}x`
-    speed.style.setProperty('--p', `${((v - 0.5) / 1.5) * 100}%`)
+    speed.style.setProperty('--p', `${((v - 0.6) / 0.9) * 100}%`)
   }
   speed.addEventListener('input', () => {
     const v = Math.round(Number(speed.value) * 10) / 10
@@ -161,7 +161,7 @@ export function buildTtsPage(): HTMLElement {
     ...keysSection('tts-keys', ['cartesia', 'elevenlabs'], 'Piper / Kokoro and macOS voice need no key.'),
     label('Speed'),
     el('div', { class: 'range' }, speed, speedOut),
-    note('0.5x to 2.0x'),
+    note('0.6x to 1.5x'),
     label('Global shortcut'),
     recorder.root,
     el(

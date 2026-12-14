@@ -67,7 +67,7 @@ export interface Settings {
     model: string
     /** Provider voice id. '' = provider default. */
     voice: string
-    /** Playback speed, 0.5 - 2.0. */
+    /** Playback speed, 0.6 - 1.5 (Cartesia generation_config.speed). */
     speed: number
     shortcut: Accelerator
     /**
@@ -116,7 +116,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   ai: {
     cli: 'claude',
-    model: 'claude-haiku-5-5',
+    model: 'haiku',
     reasoning: 'none',
     configDir: { claude: '', codex: '' },
   },
@@ -313,6 +313,8 @@ export interface SettingsStore {
   /** Main process only: read a stored key. '' = none. */
   getKey(provider: KeyProvider): Promise<string>
   keyStatus(): Promise<KeyStatus>
+  /** True when keys are stored with a weak backend (no system keyring). */
+  keysWeak(): Promise<boolean>
 }
 
 /** Lane F: lists for the pickers. */
@@ -333,6 +335,7 @@ export const IPC = {
   catalogList: 'catalog:list',
   keysSet: 'keys:set',
   keysStatus: 'keys:status',
+  keysWeak: 'keys:weak',
   settingsChanged: 'settings:changed',
   sttMic: 'stt:mic',
   ttsPlayback: 'tts:playback',
@@ -426,6 +429,8 @@ export interface InvokeChannels {
   'catalog:list': { req: CatalogQuery; res: CatalogItem[] }
   'keys:set': { req: KeySetRequest; res: KeyStatus }
   'keys:status': { req: void; res: KeyStatus }
+  /** true when stored keys are only weakly protected (Linux `basic_text` safeStorage backend). */
+  'keys:weak': { req: void; res: boolean }
   'ai:detect': { req: AiDetectRequest; res: boolean }
   'cleanup:test': { req: CleanupTestRequest; res: string }
   /** Resolves with the chosen absolute folder, or null if cancelled. */
@@ -481,6 +486,7 @@ export const WINDOW_SCOPES: Record<WindowId, WindowScope> = {
       'catalog:list',
       'keys:set',
       'keys:status',
+      'keys:weak',
       'ai:detect',
       'cleanup:test',
       'dialog:pick-folder',

@@ -1,0 +1,535 @@
+// P3: orchestration. Wires shortcuts/commands, STT, clean-up, paste, TTS and overlays together.
+// Single owner of dictation + read-aloud state. index.ts only forwards events here.
+import type { BrowserWindow } from 'electron'
+import {
+  type CleanupEngine,
+  type CleanupOptions,
+  type CommandId,
+  type MainToRenderer,
+  type Pcm,
+  type Settings,
+  type ShortcutId,
+  type SttMicEvent,
+  type SttOverlayState,
+  type SttSession,
+  type TtsControl,
+  type TtsOverlayState,
+  type TtsPlaybackEvent,
+  type WindowId,
+} from '../shared/contracts'
+import { emitCommand } from './commands'
+import type { Services } from './services'
+
+export interface OrchestratorDeps {
+  services: Services
+  windows: Record<WindowId, BrowserWindow>
+  send<C extends keyof MainToRenderer>(win: WindowId, channel: C, payload: MainToRenderer[C]): void
+  showOverlay(id: 'stt-overlay' | 'tts-overlay'): void
+  log(msg: string): void
+}
+
+export interface Orchestrator {
+  /** Registers the toggle shortcuts from settings. Call after platform.init. */
+  start(): Promise<void>
+  /** Command bus handlers (wire with onCommand). */
+  command(id: CommandId): void
+  onSttPcm(pcm: Pcm): void
+  onSttMic(ev: SttMicEvent): void
+  onTtsControl(c: TtsControl): void
+  onTtsPlayback(ev: TtsPlaybackEvent): void
+  /** After every successful settings:set. */
+  applySettings(saved: Settings): void
+}
+
+const ERROR_HIDE_MS = 2500
+const TTS_ERROR_HIDE_MS = 2000
+const DONE_HIDE_MS = 800
+const MIC_STOP_WAIT_MS = 3000
+const CLEANUP_TIMEOUT_MS = 20_000
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+const isAbort = (e: unknown): boolean => e instanceof Error && e.name === 'AbortError'
+const logText = process.env['VC_LOG_TEXT'] === '1'
+
+type SttPhase = 'idle' | 'starting' | 'listening' | 'processing'
+type TtsPhase = 'idle' | 'starting' | 'speaking' | 'paused'
+
+export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
+  const { services, windows, send, showOverlay, log } = deps
+  const { platform, settings: store } = services
+
+  const hide = (id: 'stt-overlay' | 'tts-overlay'): void => {
+    if (id === 'stt-overlay') send(id, 'stt:state', { state: 'hidden', level: 0 })
+    else send(id, 'tts:state', { state: 'hidden', level: 0, progress: 0 })
+    const win = windows[id]
+    if (!win.isDestroyed()) win.hide()
+  }
+
+  /* ------------------------------------------------------------------ STT */
+
+  let sttPhase: SttPhase = 'idle'
+  let session: SttSession | null = null
+  let sttHideTimer: NodeJS.Timeout | null = null
+  let micStopped: (() => void) | null = null
+
+  const setSttPhase = (p: SttPhase): void => {
+    sttPhase = p
+    log(`stt state ${p}`)
+  }
+
+  const sttSend = (s: Omit<SttOverlayState, 'level'>): void => {
+    send('stt-overlay', 'stt:state', { ...s, level: 0 })
+  }
+
+  const scheduleSttHide = (ms: number): void => {
+    if (sttHideTimer) clearTimeout(sttHideTimer)
+    sttHideTimer = setTimeout(() => {
+      sttHideTimer = null
+      // A new dictation may have started meanwhile (it cleared this timer), so only hide when idle.
+      if (sttPhase === 'idle') hide('stt-overlay')
+    }, ms)
+  }
+
+  const sttFail = (message: string): void => {
+    log(`stt error: ${message}`)
+    session?.cancel()
+    session = null
+    micStopped = null
+    setSttPhase('idle')
+    showOverlay('stt-overlay')
+    sttSend({ state: 'error', message })
+    scheduleSttHide(ERROR_HIDE_MS)
+  }
+
+  async function sttStart(): Promise<void> {
+    setSttPhase('starting')
+    if (sttHideTimer) {
+      clearTimeout(sttHideTimer)
+      sttHideTimer = null
+    }
+    let s: Settings
+    let apiKey: string
+    try {
+      s = await store.get()
+      apiKey = await store.getKey('deepgram')
+    } catch (e) {
+      sttFail(`Settings unavailable: ${errMsg(e)}`)
+      return
+    }
+    if (apiKey === '') {
+      sttFail('No Deepgram API key')
+      return
+    }
+    let sess: SttSession
+    try {
+      sess = services.stt.start({ apiKey, model: s.stt.model })
+    } catch (e) {
+      sttFail(errMsg(e))
+      return
+    }
+    session = sess
+    sess.onError((err) => {
+      if (session === sess) sttFail(err.message)
+    })
+    if (s.cleanup.enabled) {
+      const engine = services.engines[s.ai.cli] as CleanupEngine & {
+        warm?: (o: Omit<CleanupOptions, 'signal'>) => void
+      }
+      if (typeof engine.warm === 'function') engine.warm(cleanupOpts(s))
+    }
+    showOverlay('stt-overlay')
+    setSttPhase('listening')
+    sttSend({ state: 'listening' })
+  }
+
+  function cleanupOpts(s: Settings): Omit<CleanupOptions, 'signal'> {
+    return {
+      model: s.ai.model,
+      reasoning: s.ai.reasoning,
+      configDir: s.ai.configDir[s.ai.cli],
+      fillers: s.cleanup.fillers,
+      backtrack: s.cleanup.backtrack,
+      prompt: s.cleanup.prompt,
+    }
+  }
+
+  async function sttFinish(): Promise<void> {
+    const sess = session
+    if (!sess) return
+    setSttPhase('processing')
+    sttSend({ state: 'processing' })
+    // The renderer stops the mic and sends 'stopped' after the last pcm chunk.
+    const stopped = new Promise<void>((resolve) => {
+      micStopped = resolve
+    })
+    await Promise.race([stopped, sleep(MIC_STOP_WAIT_MS)])
+    micStopped = null
+    if (session !== sess) return // failed or cancelled meanwhile
+
+    let transcript: string
+    try {
+      transcript = (await sess.finish()).trim()
+    } catch (e) {
+      if (session === sess) sttFail(errMsg(e))
+      return
+    }
+    if (session !== sess) return
+    session = null
+    log(`stt transcript chars=${transcript.length}${logText ? ` text=${JSON.stringify(transcript)}` : ''}`)
+    if (transcript === '') {
+      setSttPhase('idle')
+      hide('stt-overlay')
+      return
+    }
+
+    let text = transcript
+    let s: Settings | null = null
+    try {
+      s = await store.get()
+    } catch (e) {
+      log(`settings unavailable for clean-up, pasting raw: ${errMsg(e)}`)
+    }
+    if (s?.cleanup.enabled) text = await runCleanup(transcript, s)
+
+    try {
+      await platform.pasteText(text)
+      log('paste ok')
+    } catch (e) {
+      log(`paste failed: ${errMsg(e)}`)
+      setSttPhase('idle')
+      sttSend({ state: 'error', message: `Paste failed: ${errMsg(e)}` })
+      scheduleSttHide(ERROR_HIDE_MS)
+      return
+    }
+    setSttPhase('idle')
+    sttSend({ state: 'done' })
+    scheduleSttHide(DONE_HIDE_MS)
+  }
+
+  /** Clean the transcript; on any failure fall back to the raw transcript (default, open question). */
+  async function runCleanup(raw: string, s: Settings): Promise<string> {
+    const cli = s.ai.cli
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), CLEANUP_TIMEOUT_MS)
+    const t0 = performance.now()
+    try {
+      const out = (await services.engines[cli].clean(raw, { ...cleanupOpts(s), signal: ctrl.signal })).trim()
+      const ms = Math.round(performance.now() - t0)
+      if (out === '') throw new Error('empty clean-up result')
+      log(`cleanup cli=${cli} model=${s.ai.model} ms=${ms} ok chars=${out.length}`)
+      return out
+    } catch (e) {
+      const ms = Math.round(performance.now() - t0)
+      log(`cleanup cli=${cli} model=${s.ai.model} ms=${ms} failed: ${errMsg(e)}; pasting raw transcript`)
+      return raw
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  function toggleStt(): void {
+    switch (sttPhase) {
+      case 'idle':
+        void sttStart()
+        return
+      case 'listening':
+        void sttFinish()
+        return
+      default:
+        log(`toggle-stt ignored (${sttPhase})`)
+    }
+  }
+
+  /* ------------------------------------------------------------------ TTS */
+
+  let ttsPhase: TtsPhase = 'idle'
+  let gen = 0
+  let abort: AbortController | null = null
+  let ttsHideTimer: NodeJS.Timeout | null = null
+  let pauseRequested = false
+
+  const setTtsPhase = (p: TtsPhase): void => {
+    ttsPhase = p
+    log(`tts state ${p}`)
+  }
+
+  const ttsSend = (s: Omit<TtsOverlayState, 'level' | 'progress'>): void => {
+    send('tts-overlay', 'tts:state', { ...s, level: 0, progress: 0 })
+  }
+
+  // Esc register/unregister run one at a time, so a stop right after the start
+  // cannot leave a bare Escape binding behind (unregister finishing before register).
+  let escChain: Promise<void> = Promise.resolve()
+  const registerEsc = (): void => {
+    escChain = escChain.then(() =>
+      platform
+        .registerShortcut('esc', 'Escape', () => emitCommand('stop'))
+        .then(() => log('shortcut registered esc Escape'))
+        .catch((e: unknown) => log(`register esc failed: ${errMsg(e)}`)),
+    )
+  }
+  const unregisterEsc = (): void => {
+    escChain = escChain.then(() =>
+      platform.unregisterShortcut('esc').catch((e: unknown) => log(`unregister esc failed: ${errMsg(e)}`)),
+    )
+  }
+
+  const scheduleTtsHide = (ms: number): void => {
+    if (ttsHideTimer) clearTimeout(ttsHideTimer)
+    ttsHideTimer = setTimeout(() => {
+      ttsHideTimer = null
+      if (ttsPhase === 'idle') hide('tts-overlay')
+    }, ms)
+  }
+
+  /** Common end of a read: invalidate, abort, release Esc, go idle. Does not touch the overlay. */
+  const ttsEnd = (): void => {
+    gen++
+    abort?.abort()
+    abort = null
+    pauseRequested = false
+    unregisterEsc()
+    setTtsPhase('idle')
+  }
+
+  const ttsError = (message: string, flushPlayer: boolean): void => {
+    log(`tts error: ${message}`)
+    const wasActive = ttsPhase === 'speaking' || ttsPhase === 'paused'
+    ttsEnd()
+    if (flushPlayer && wasActive) send('tts-overlay', 'tts:control', 'stop')
+    showOverlay('tts-overlay')
+    ttsSend({ state: 'error', message })
+    scheduleTtsHide(TTS_ERROR_HIDE_MS)
+  }
+
+  async function ttsStart(): Promise<void> {
+    const myGen = ++gen
+    setTtsPhase('starting')
+    if (ttsHideTimer) {
+      clearTimeout(ttsHideTimer)
+      ttsHideTimer = null
+    }
+    const current = (): boolean => gen === myGen
+    let text: string
+    try {
+      text = (await platform.readSelection()).trim()
+    } catch (e) {
+      if (current()) ttsError(`Could not read selection: ${errMsg(e)}`, false)
+      return
+    }
+    if (!current()) return
+    log(`tts selection chars=${text.length}${logText ? ` text=${JSON.stringify(text)}` : ''}`)
+    if (text === '') {
+      ttsError('No text selected', false)
+      return
+    }
+    let apiKey: string
+    let s: Settings
+    try {
+      apiKey = await store.getKey('cartesia')
+      s = await store.get()
+    } catch (e) {
+      if (current()) ttsError(`Settings unavailable: ${errMsg(e)}`, false)
+      return
+    }
+    if (!current()) return
+    if (apiKey === '') {
+      ttsError('No Cartesia API key', false)
+      return
+    }
+
+    const ctrl = new AbortController()
+    abort = ctrl
+    pauseRequested = false
+    setTtsPhase('speaking')
+    showOverlay('tts-overlay')
+    ttsSend({ state: 'speaking' })
+    registerEsc()
+
+    log(`tts speak voice=${s.tts.voice || '(default)'} speed=${s.tts.speed} model=${s.tts.model}`)
+    try {
+      const stream = services.tts.speak(text, {
+        apiKey,
+        model: s.tts.model,
+        voice: s.tts.voice,
+        speed: s.tts.speed,
+        signal: ctrl.signal,
+      })
+      for await (const pcm of stream) {
+        if (!current()) return
+        send('tts-overlay', 'tts:pcm', { pcm, sampleRate: stream.sampleRate, end: false })
+      }
+      if (current()) {
+        send('tts-overlay', 'tts:pcm', { pcm: new Uint8Array(0), sampleRate: stream.sampleRate, end: true })
+      }
+    } catch (e) {
+      if (!current() || isAbort(e)) return
+      ttsError(errMsg(e), true)
+    }
+  }
+
+  function ttsStop(): void {
+    if (ttsPhase === 'idle') return
+    const wasActive = ttsPhase === 'speaking' || ttsPhase === 'paused'
+    // Order matters: invalidate the generation first so no pcm is forwarded after the stop.
+    ttsEnd()
+    if (wasActive) send('tts-overlay', 'tts:control', 'stop')
+    if (ttsHideTimer) {
+      clearTimeout(ttsHideTimer)
+      ttsHideTimer = null
+    }
+    hide('tts-overlay')
+  }
+
+  function ttsPause(): void {
+    if (ttsPhase !== 'speaking') return
+    pauseRequested = true
+    send('tts-overlay', 'tts:control', 'pause')
+    setTtsPhase('paused')
+    ttsSend({ state: 'paused' })
+  }
+
+  function ttsResume(): void {
+    if (ttsPhase !== 'paused') return
+    pauseRequested = false
+    send('tts-overlay', 'tts:control', 'resume')
+    setTtsPhase('speaking')
+    ttsSend({ state: 'speaking' })
+  }
+
+  function toggleTts(): void {
+    switch (ttsPhase) {
+      case 'idle':
+        void ttsStart()
+        return
+      case 'speaking':
+        ttsPause()
+        return
+      case 'paused':
+        ttsResume()
+        return
+      default:
+        log(`toggle-tts ignored (${ttsPhase})`)
+    }
+  }
+
+  /* ------------------------------------------------------------ shortcuts */
+
+  // Registrations run one at a time so a fast settings change cannot interleave them.
+  let shortcutChain: Promise<void> = Promise.resolve()
+  let lastSettings: Settings | null = null
+
+  const registered: Partial<Record<'toggle-stt' | 'toggle-tts', string>> = {}
+
+  function registerToggle(id: 'toggle-stt' | 'toggle-tts', accel: string): void {
+    shortcutChain = shortcutChain.then(async () => {
+      const slot: ShortcutId = id
+      if (registered[id] !== undefined) {
+        await platform.unregisterShortcut(slot).catch((e: unknown) => log(`unregister ${id} failed: ${errMsg(e)}`))
+        delete registered[id]
+      }
+      if (accel === '') return
+      try {
+        await platform.registerShortcut(slot, accel, () => emitCommand(id))
+        registered[id] = accel
+        log(`shortcut registered ${id} ${accel}`)
+      } catch (e) {
+        log(`shortcut register failed ${id} ${accel}: ${errMsg(e)}`)
+      }
+    })
+  }
+
+  function diff(a: Settings, b: Settings): string[] {
+    const out: string[] = []
+    for (const section of ['stt', 'cleanup', 'tts', 'ai'] as const) {
+      const x = a[section] as unknown as Record<string, unknown>
+      const y = b[section] as unknown as Record<string, unknown>
+      for (const k of Object.keys(y)) {
+        if (JSON.stringify(x[k]) !== JSON.stringify(y[k])) out.push(`${section}.${k}`)
+      }
+    }
+    return out
+  }
+
+  return {
+    async start() {
+      try {
+        const s = await store.get()
+        lastSettings = s
+        registerToggle('toggle-stt', s.stt.shortcut)
+        registerToggle('toggle-tts', s.tts.shortcut)
+        await shortcutChain
+      } catch (e) {
+        log(`orchestrator start failed: ${errMsg(e)}`)
+      }
+    },
+
+    command(id) {
+      log(`command ${id}`)
+      if (id === 'toggle-stt') toggleStt()
+      else if (id === 'toggle-tts') toggleTts()
+      else ttsStop() // stop never touches dictation (decision 26)
+    },
+
+    onSttPcm(pcm) {
+      if (session && (sttPhase === 'listening' || sttPhase === 'processing')) session.push(pcm)
+    },
+
+    onSttMic(ev) {
+      log(`stt mic ${ev.state}${ev.message ? ` (${ev.message})` : ''}`)
+      if (ev.state === 'stopped') {
+        micStopped?.()
+      } else if (ev.state === 'error') {
+        if (sttPhase === 'listening') sttFail(ev.message ?? 'Microphone error')
+        else if (sttPhase === 'processing') micStopped?.()
+      }
+    },
+
+    onTtsControl(c) {
+      if (c === 'stop') ttsStop()
+      else if (c === 'pause') ttsPause()
+      else ttsResume()
+    },
+
+    onTtsPlayback(ev) {
+      // 'playing' repeats a few times per second: log it only when it changes our state (below).
+      if (ev.state !== 'playing') log(`tts playback ${ev.state} progress=${ev.progress.toFixed(2)}`)
+      if (ttsPhase !== 'speaking' && ttsPhase !== 'paused') return
+      switch (ev.state) {
+        case 'paused':
+          if (ttsPhase === 'speaking') {
+            setTtsPhase('paused')
+            ttsSend({ state: 'paused' })
+          }
+          break
+        case 'playing':
+          if (ttsPhase === 'paused' && !pauseRequested) {
+            setTtsPhase('speaking')
+            ttsSend({ state: 'speaking' })
+          }
+          break
+        case 'ended':
+          ttsEnd()
+          ttsSend({ state: 'finished' })
+          scheduleTtsHide(DONE_HIDE_MS)
+          break
+        case 'error':
+          ttsError(ev.message ?? 'Playback error', true)
+          break
+        case 'stopped':
+          break
+      }
+    },
+
+    applySettings(saved) {
+      const prev = lastSettings
+      lastSettings = saved
+      if (!prev) return
+      const changed = diff(prev, saved)
+      log(`settings applied: ${changed.length > 0 ? changed.join(', ') : 'nothing changed'}`)
+      if (changed.includes('stt.shortcut')) registerToggle('toggle-stt', saved.stt.shortcut)
+      if (changed.includes('tts.shortcut')) registerToggle('toggle-tts', saved.tts.shortcut)
+    },
+  }
+}
