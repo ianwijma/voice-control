@@ -9,16 +9,17 @@ b 0 40 200 90 .blue
 b 0 40 8 90 .f .blue
 h 230 60 Speech-to-text
 t 230 110 Provider .b
-sel 230 134 560 178 Provider A (placeholder)
-n 230 186 Provider list is not decided yet. Names are placeholders.
+sel 230 134 560 178 Deepgram Flux (hosted)
+menu 580 134 810 202 *Deepgram Flux (hosted) | Parakeet v2 (local)
+n 230 186 Dropdown options shown at right.
 
-t 230 226 Provider A settings .b
-n 230 250 These fields change with the chosen provider.
+t 230 226 Deepgram Flux settings .b
+n 230 250 Parakeet v2 (local) needs no API key: these fields are hidden.
 t 230 280 API key
 in 230 300 560 344 sk-xxxxxxxxxxxxxxxx
 btn 570 300 650 344 Show .s
 t 230 364 Model
-sel 230 384 560 428 model-small
+sel 230 384 560 428 flux-general-en
 
 t 230 456 Global shortcut .b
 in 230 480 450 524 Ctrl + Alt + D

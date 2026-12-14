@@ -10,4 +10,5 @@ _None._
 
 ## Deferred
 
-- Which speech-to-text and text-to-speech providers, and which model lists. Placeholders in the wireframes until decided.
+- Which Codex model to use as the fast clean-up model.
+- Which ElevenLabs model and voice to use as default.
