@@ -41,6 +41,12 @@ Run one lane's check without the full app flow (always builds first; runs beside
 - X11/mac: the key grab calls `onPress`. Wayland: `registerShortcut` only writes the GNOME binding that runs `voice-control --<cmd>`; it never calls `onPress`.
 - Shortcut recorder: settings calls `shortcuts:pause` (true while recording, false after) so an already-bound combo can be recorded; main calls `platform.pauseShortcuts`.
 
+## Insert modes (dictation)
+
+- Paste (default): the finished transcript is cleaned (if enabled) and pasted once when dictation stops.
+- Type as you go (`stt.insertMode: 'type'`): each final turn is inserted while speaking via clipboard + paste key (`platform.pasteKey`, `main/platform/turn-typer.ts`); key typing drops non-ASCII on GNOME Wayland. The user's clipboard text is restored at the end (a mid-dictation copy is kept instead). Details: `src/main/platform/README.md`.
+- Clean-up failure in either mode: the raw text is still inserted and the pill shows `Not cleaned up: <reason>` briefly. In type mode it shows when dictation ends, not mid-dictation (a non-listening pill state would stop the mic).
+
 ## Audio worklets
 
 - Overlay CSP is `default-src 'self'`: `blob:`/`data:` worklets are blocked. Ship each AudioWorklet (mic, player) as its own file and load it via a Vite URL import (`./x-worklet.ts?worker&url`). Do not relax the CSP.

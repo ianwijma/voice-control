@@ -25,6 +25,8 @@ const keystrokeCmd = (key: string) =>
 
 export function createMacPlatform(): Platform {
   const shortcuts = createGlobalShortcuts()
+  // unverified: S3 not run
+  const pasteKey = (): Promise<void> => keystrokeCmd('v')
   return {
     init: async () => {},
     dispose: async () => shortcuts.dispose(),
@@ -48,10 +50,11 @@ export function createMacPlatform(): Platform {
       await withClipboard(async () => {
         await clipboard.writeText(text)
         await sleep(50)
-        await keystrokeCmd('v')
+        await pasteKey()
         await sleep(300)
       })
     },
+    pasteKey,
     typeText: async (text) => {
       await osascript([
         '-e',

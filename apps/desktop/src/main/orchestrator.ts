@@ -20,6 +20,7 @@ import {
   type WindowId,
 } from '../shared/contracts'
 import { emitCommand } from './commands'
+import { startTurnTyper, type TurnTyper } from './platform/turn-typer'
 import type { Services } from './services'
 
 export interface OrchestratorDeps {
@@ -50,6 +51,7 @@ const TTS_ERROR_HIDE_MS = 2000
 const DONE_HIDE_MS = 800
 const MIC_STOP_WAIT_MS = 3000
 const CLEANUP_TIMEOUT_MS = 20_000
+const FLASH_MS = 1500
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -82,6 +84,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   let session: SttSession | null = null
   let sttHideTimer: NodeJS.Timeout | null = null
   let micStopped: (() => void) | null = null
+  // Type-as-you-go: the per-dictation turn inserter, its run id and the first clean-up failure reason.
+  let typer: TurnTyper | null = null
+  let sttRun = 0
+  let typerCleanupFailure: string | null = null
 
   const setSttPhase = (p: SttPhase): void => {
     sttPhase = p
@@ -105,6 +111,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     log(`stt error: ${message}`)
     session?.cancel()
     session = null
+    void typer?.cancel()
+    typer = null
     micStopped = null
     setSttPhase('idle')
     showOverlay('stt-overlay')
@@ -148,6 +156,34 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       }
       if (typeof engine.warm === 'function') engine.warm(cleanupOpts(s))
     }
+    if (s.stt.insertMode === 'type') {
+      const myRun = ++sttRun
+      typerCleanupFailure = null
+      // D38 in type mode: the raw turn is inserted and the failure is remembered; the pill shows
+      // the error at the end of the dictation. No flash while listening: any non-listening pill
+      // state stops the mic in the overlay (renderer/boot/stt-overlay.ts), which would drop speech.
+      // While processing (mic already off) it flashes briefly, then goes back to processing.
+      const flash = (reason: string): void => {
+        if (sttRun !== myRun || (sttPhase !== 'listening' && sttPhase !== 'processing')) return
+        typerCleanupFailure ??= reason
+        log('cleanup failed, inserted raw')
+        if (sttPhase !== 'processing') return
+        sttSend({ state: 'error', message: `Not cleaned up: ${reason}` })
+        setTimeout(() => {
+          if (sttRun === myRun && sttPhase === 'processing') sttSend({ state: 'processing' })
+        }, FLASH_MS)
+      }
+      const myTyper = startTurnTyper({
+        pasteKey: () => platform.pasteKey(),
+        clean: s.cleanup.enabled ? (t) => runCleanup(t, s) : async (t) => ({ text: t, failed: null }),
+        onCleanupFailed: flash,
+        log,
+      })
+      typer = myTyper
+      sess.onTurn((t) => {
+        if (session === sess) myTyper.push(t)
+      })
+    }
     showOverlay('stt-overlay')
     setSttPhase('listening')
     sttSend({ state: 'listening' })
@@ -190,6 +226,30 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (session !== sess) return
     session = null
     log(`stt transcript chars=${transcript.length}${logText ? ` text=${JSON.stringify(transcript)}` : ''}`)
+
+    // Type mode: turns were inserted while speaking; wait for the queue, no clean-up or paste here.
+    const myTyper = typer
+    if (myTyper) {
+      typer = null
+      const r = await myTyper.finish()
+      setSttPhase('idle')
+      if (r.error) {
+        log(`paste failed: ${r.error.message}`)
+        sttSend({ state: 'error', message: `Paste failed: ${r.error.message}` })
+        scheduleSttHide(ERROR_HIDE_MS)
+      } else if (transcript === '') {
+        hide('stt-overlay')
+      } else if (typerCleanupFailure !== null) {
+        sttSend({ state: 'error', message: `Not cleaned up: ${typerCleanupFailure}` })
+        scheduleSttHide(ERROR_HIDE_MS)
+      } else {
+        log(`type done turns=${r.inserted}`)
+        sttSend({ state: 'done' })
+        scheduleSttHide(DONE_HIDE_MS)
+      }
+      return
+    }
+
     if (transcript === '') {
       setSttPhase('idle')
       hide('stt-overlay')
@@ -585,6 +645,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       ttsEnd()
       session?.cancel()
       session = null
+      void typer?.cancel()
+      typer = null
       micStopped = null
       if (sttHideTimer) clearTimeout(sttHideTimer)
       if (ttsHideTimer) clearTimeout(ttsHideTimer)

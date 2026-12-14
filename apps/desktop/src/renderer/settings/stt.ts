@@ -66,7 +66,7 @@ export function buildSttPage(): HTMLElement {
     'stt-insert',
     [
       { value: 'paste', label: 'Paste when done (default)' },
-      { value: 'type', label: 'Type as you go', disabled: true, hint: 'coming later' },
+      { value: 'type', label: 'Type as you go', hint: 'each sentence as you speak' },
     ],
     (v) =>
       update((s) => {

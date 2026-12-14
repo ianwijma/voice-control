@@ -21,6 +21,8 @@ function xdotool(args: string[]): Promise<void> {
 
 export function createX11Platform(): Platform {
   const shortcuts = createGlobalShortcuts()
+  // unverified: no Xorg session (decision 24)
+  const pasteKey = (): Promise<void> => xdotool(['key', '--clearmodifiers', 'shift+Insert'])
   return {
     init: async () => {},
     dispose: async () => shortcuts.dispose(),
@@ -32,10 +34,11 @@ export function createX11Platform(): Platform {
       await withClipboard(async () => {
         await clipboard.writeText(text)
         await sleep(50)
-        await xdotool(['key', '--clearmodifiers', 'shift+Insert'])
+        await pasteKey()
         await sleep(300)
       })
     },
+    pasteKey,
     typeText: async (text) => {
       await xdotool(['type', '--clearmodifiers', '--delay', '5', '--', text])
     },
