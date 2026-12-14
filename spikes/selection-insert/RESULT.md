@@ -63,6 +63,8 @@ Labelled XWayland, **not** Xorg. Same results as native: selection 4 of 5 method
 
 36 of 36 groups across all runs: clipboard and primary restored and read back equal (`kind: clip, method: restore` rows). Once (terminal select group, after Ctrl+Shift+C) the first read-back after restore differed and the second matched (`attempts=2`): something re-set the clipboard after our first restore. Mutter's clipboard persistence when the owner app exits is the likely cause, **not verified**. Round 1 had no such check; one round-1 file showed a restore had failed, which is why round 2 re-ran everything with fresh tokens. No earlier pass changed.
 
+**Clipboard content lost in round 1.** I do not know what was on the user's clipboard before the first test. The first value I read was the 5-character text `STALE` (clipboard) and empty (primary), and that read came after my first test group. During round 1 the restore broke: for a while the clipboard and primary held test text. I then set them back by hand to `STALE` and empty. So whatever the clipboard held before round 1, if it was not `STALE`, is lost. The `len=5` "saved" and "restored" values in round 2 are that `STALE` text. From round 2 on, every restore is read back and verified: 36 of 36, plus 1 in the run-limit test.
+
 ## Method for lane C (Wayland, GNOME)
 
 | Step | Use | Notes |
@@ -98,7 +100,9 @@ It fetches tools without sudo (`get-tools.sh`; a missing tool becomes a "not tes
 ## Harness safety
 
 - Each group runs as `flock -w 600 -E 75 /tmp/voice-control-desktop.lock python3 s2_test.py group ...` in its own process group. Lock wait (600 s) is separate from run time (90 s, SIGALRM inside the group).
-- On run-limit, SIGTERM or error the group still closes its window and restores the clipboard (`finally`), and writes a `group ... error` row. A hard timeout kills the whole process group, so nothing keeps the lock. Tested with `S2_RUN_LIMIT=3`: row "aborted: RunLimit", window closed, restore logged pass, lock free.
+- On run-limit, SIGTERM or error the group still closes its window and restores the clipboard (`finally`), and writes a `group ... error` row.
+- Hard timeout (lock wait + run + 30 s): SIGTERM to the process group, wait up to 10 s until the group is gone, then SIGKILL to the group, then log a row. The xclip processes that hold the restored clipboard run in their own session, so the group kill does not undo the restore.
+- Logged test of the run-limit path: `S2_RUN_LIMIT=3 S2_ONLY=browser:select`, see `results/wayland+runlimit-3.jsonl` (row "aborted: RunLimit", restore pass). Window closed and lock free afterwards: checked by hand (`pgrep`, `lsof`), not logged. The hard-timeout path was not triggered in a test.
 - Focus is re-checked right before every key send. Browser close takes at most ~25 s (was up to ~56 s).
 
 ## Tried and blocked (no sudo)

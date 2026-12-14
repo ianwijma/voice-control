@@ -45,7 +45,8 @@ SETTER = os.environ.get("S2_SETTER", "electron-x11")
 PASTE_KEY = os.environ.get("S2_PASTE_KEY")
 LABEL = SESSION + ("+xwayland-apps" if X11_APPS else "") + \
     ("" if SETTER == "electron-x11" else "+setter-" + SETTER) + \
-    ("+paste-" + PASTE_KEY if PASTE_KEY else "")
+    ("+paste-" + PASTE_KEY if PASTE_KEY else "") + \
+    ("+runlimit-" + os.environ["S2_RUN_LIMIT"] if os.environ.get("S2_RUN_LIMIT") else "")
 RESULTS = os.path.join(HERE, "results", LABEL + ".jsonl")
 TYPE_TEXT = "Héllo, wörld — ok"
 # Unique per process (= per test group), so a pass can never come from
@@ -181,10 +182,13 @@ def restore_clips(app, saved):
         sel = "primary" if which == "selection" else "clipboard"
         seen = []
         for _ in range(4):
-            # xclip forks and keeps owning the selection, like the old owner did
+            # xclip forks and keeps owning the selection, like the old owner
+            # did. Own session: it is not part of the test's process group,
+            # so a hard-timeout group kill does not undo the restore.
             subprocess.Popen([t, "-i", "-selection", sel], stdin=subprocess.PIPE,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             env=env_tools()).communicate(text.encode(), timeout=5)
+                             env=env_tools(), start_new_session=True
+                             ).communicate(text.encode(), timeout=5)
             time.sleep(1.0)
             back = quick_read(which)
             seen.append(back == text)
@@ -593,8 +597,8 @@ def group_insert(t, inj_name):
     holder, setter = set_clipboard(marker)
     try:
         before = t.content() or ""
+        ctx = inj.context()  # slow lookup: before the focus check, not after
         if wait_focus(t, 3):
-            ctx = inj.context()
             inj.chord(PASTE_KEY or t.keys["paste"])
             time.sleep(0.8)
             after = t.content() or ""
@@ -608,8 +612,8 @@ def group_insert(t, inj_name):
         holder.kill()
     # type
     before = t.content() or ""
+    ctx = inj.context()  # slow lookup: before the focus check, not after
     if wait_focus(t, 3):
-        ctx = inj.context()
         inj.type(" " + TYPE_TEXT)
         time.sleep(0.8)
         after = t.content() or ""
@@ -675,17 +679,28 @@ def main_all():
             try:
                 rc = p.wait(LOCK_WAIT + RUN_LIMIT + CLEANUP)
             except subprocess.TimeoutExpired:
+                # Wait on the whole process group (flock itself dies at once
+                # on SIGTERM while its child may linger), then SIGKILL it.
+                gone = False
                 for sig in (signal.SIGTERM, signal.SIGKILL):
                     try:
                         os.killpg(p.pid, sig)
                     except ProcessLookupError:
+                        gone = True
                         break
-                    try:
-                        p.wait(10)
+                    end = time.time() + 10
+                    while time.time() < end:
+                        p.poll()  # reap flock so its zombie does not count
+                        try:
+                            os.killpg(p.pid, 0)
+                        except ProcessLookupError:
+                            gone = True
+                            break
+                        time.sleep(0.2)
+                    if gone:
                         break
-                    except subprocess.TimeoutExpired:
-                        continue
-                record(app, "group", g, "error", "hard timeout: process group killed")
+                record(app, "group", g, "error",
+                       "hard timeout: process group killed" + ("" if gone else "; group still alive!"))
                 continue
             if rc == 75:
                 record(app, "group", g, "untested", f"lock not free within {LOCK_WAIT}s (flock -w)")
