@@ -15,6 +15,7 @@
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "catalog:",
     "@effect/platform-node": "catalog:",
+    "@homebridge/dbus-native": "0.7.9",
     "@pva/agent-claude-code": "workspace:*",
     "@pva/core": "workspace:*",
     "@pva/protocol": "workspace:*",
