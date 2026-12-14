@@ -54,39 +54,47 @@ async function writeJsonAtomic(dir: string, name: string, data: unknown): Promis
 export function createSettingsStore(opts: SettingsStoreOptions = {}): SettingsStore {
   const dir = (): string => opts.dir ?? app.getPath('userData')
   let current: Settings | null = null
-  /** Decrypted keys, loaded lazily; also holds keys that could not be encrypted (memory only). */
-  let keys: Partial<Record<KeyProvider, string>> | null = null
+  /** Keys set while encryption was unavailable: memory only, never written. */
+  const memKeys: Partial<Record<KeyProvider, string>> = {}
   let queue: Promise<unknown> = Promise.resolve()
-  // Serialise all writes and key loads so concurrent calls never interleave file writes.
+  // Serialise every load and write so concurrent calls never interleave or read stale files.
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
     const run = queue.then(fn, fn)
     queue = run.catch(() => undefined)
     return run
   }
 
+  // Call only inside `serial`.
   async function load(): Promise<Settings> {
     if (current) return current
     current = mergeOver(DEFAULT_SETTINGS, await readJson(join(dir(), 'settings.json')))
     return current
   }
 
-  async function loadKeys(): Promise<Partial<Record<KeyProvider, string>>> {
-    if (keys) return keys
-    const out: Partial<Record<KeyProvider, string>> = {}
+  /** The ciphertext entries as stored on disk (kept as-is, also those this machine cannot decrypt). */
+  async function readEncrypted(): Promise<Record<string, string>> {
     const raw = await readJson(join(dir(), 'keys.json'))
-    if (isRecord(raw) && safeStorage.isEncryptionAvailable()) {
+    const out: Record<string, string> = {}
+    if (isRecord(raw)) for (const [k, v] of Object.entries(raw)) if (typeof v === 'string' && v !== '') out[k] = v
+    return out
+  }
+
+  /** Decrypted view: stored keys (when decryption works) plus memory-only keys. Not cached. */
+  async function loadKeys(): Promise<Partial<Record<KeyProvider, string>>> {
+    const out: Partial<Record<KeyProvider, string>> = {}
+    if (safeStorage.isEncryptionAvailable()) {
+      const enc = await readEncrypted()
       for (const p of PROVIDERS) {
-        const enc = raw[p]
-        if (typeof enc !== 'string' || enc === '') continue
+        const v = enc[p]
+        if (v === undefined) continue
         try {
-          out[p] = safeStorage.decryptString(Buffer.from(enc, 'base64'))
+          out[p] = safeStorage.decryptString(Buffer.from(v, 'base64'))
         } catch {
-          // undecryptable (other machine / keyring reset): treat as not stored
+          // undecryptable (other machine / keyring reset): reads as not stored, file entry is left alone
         }
       }
     }
-    keys = out
-    return out
+    return { ...out, ...memKeys }
   }
 
   const status = (k: Partial<Record<KeyProvider, string>>): KeyStatus => ({
@@ -96,7 +104,7 @@ export function createSettingsStore(opts: SettingsStoreOptions = {}): SettingsSt
   })
 
   return {
-    get: async () => structuredClone(await load()),
+    get: () => serial(async () => structuredClone(await load())),
     set: (settings) =>
       serial(async () => {
         const merged = mergeOver(DEFAULT_SETTINGS, settings)
@@ -106,18 +114,22 @@ export function createSettingsStore(opts: SettingsStoreOptions = {}): SettingsSt
       }),
     setKey: (provider, key) =>
       serial(async () => {
-        const k = await loadKeys()
-        if (key === null || key === '') delete k[provider]
-        else k[provider] = key
-        if (safeStorage.isEncryptionAvailable()) {
-          const enc: Record<string, string> = {}
-          for (const p of PROVIDERS) {
-            const v = k[p]
-            if (v) enc[p] = safeStorage.encryptString(v).toString('base64')
+        // Only this provider's entry changes; every other stored entry is written back untouched.
+        const enc = await readEncrypted()
+        if (key === null || key === '') {
+          delete memKeys[provider]
+          if (provider in enc) {
+            delete enc[provider]
+            await writeJsonAtomic(dir(), 'keys.json', enc)
           }
+        } else if (safeStorage.isEncryptionAvailable()) {
+          delete memKeys[provider]
+          enc[provider] = safeStorage.encryptString(key).toString('base64')
           await writeJsonAtomic(dir(), 'keys.json', enc)
+        } else {
+          memKeys[provider] = key
         }
-        return status(k)
+        return status(await loadKeys())
       }),
     getKey: (provider) => serial(async () => (await loadKeys())[provider] ?? ''),
     keyStatus: () => serial(async () => status(await loadKeys())),

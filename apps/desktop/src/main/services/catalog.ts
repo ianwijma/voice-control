@@ -20,10 +20,8 @@ const DEEPGRAM_MODELS: CatalogItem[] = [
   { provider: 'deepgram', id: 'flux-general-en', name: 'flux-general-en', meta: 'streaming / English' },
 ]
 
-/** Shown when no Cartesia key is stored yet, so the picker still has the default model. */
-const CARTESIA_FALLBACK_MODELS: CatalogItem[] = [
-  { provider: 'cartesia', id: 'sonic-3.6', name: 'sonic-3.6', needsKey: true },
-]
+/** Default model, shown when the live list is unavailable so the picker is never empty. */
+const CARTESIA_FALLBACK_MODELS: CatalogItem[] = [{ provider: 'cartesia', id: 'sonic-3.6', name: 'sonic-3.6' }]
 
 const AI_CLIS: readonly AiCli[] = ['claude', 'codex']
 
@@ -33,7 +31,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 async function cartesiaGet(path: string, apiKey: string): Promise<Record<string, unknown>> {
   const res = await fetch(`${CARTESIA_URL}${path}`, {
-    headers: { 'X-API-Key': apiKey, 'Cartesia-Version': CARTESIA_VERSION },
+    headers: { Authorization: `Bearer ${apiKey}`, 'Cartesia-Version': CARTESIA_VERSION },
     signal: AbortSignal.timeout(15_000),
   })
   // Never include the key or request headers in the error.
@@ -84,13 +82,24 @@ export function createCatalogService(deps: {
   settings: SettingsStore
   engines: Record<AiCli, CleanupEngine>
 }): CatalogService {
+  // Cartesia entries remember which key they were loaded with; a changed key is a miss.
   const cache = new Map<string, CatalogItem[]>()
+  const cacheKey = new Map<string, string>()
 
-  async function cached(key: string, refresh: boolean, load: () => Promise<CatalogItem[]>): Promise<CatalogItem[]> {
-    const hit = cache.get(key)
+  const hitFor = (key: string, apiKey: string): CatalogItem[] | undefined =>
+    cacheKey.get(key) === apiKey ? cache.get(key) : undefined
+
+  async function cached(
+    key: string,
+    apiKey: string,
+    refresh: boolean,
+    load: () => Promise<CatalogItem[]>,
+  ): Promise<CatalogItem[]> {
+    const hit = hitFor(key, apiKey)
     if (hit && !refresh) return hit
     const items = await load()
     cache.set(key, items)
+    cacheKey.set(key, apiKey)
     return items
   }
 
@@ -118,11 +127,17 @@ export function createCatalogService(deps: {
         case 'tts-model': {
           if (!wants('cartesia')) return []
           const apiKey = await deps.settings.getKey('cartesia')
-          if (!apiKey) return CARTESIA_FALLBACK_MODELS.map((i) => ({ ...i }))
+          const fallback = CARTESIA_FALLBACK_MODELS.map((i) => ({ ...i, ...(apiKey ? {} : { needsKey: true }) }))
+          if (!apiKey) return fallback
           try {
-            return await cached('cartesia:models', refresh, () => fetchCartesiaModels(apiKey))
+            const items = await cached('cartesia:models', apiKey, refresh, async () => {
+              const live = await fetchCartesiaModels(apiKey)
+              if (live.length === 0) throw new Error('no TTS models')
+              return live
+            })
+            return items
           } catch {
-            return cache.get('cartesia:models') ?? []
+            return hitFor('cartesia:models', apiKey) ?? fallback
           }
         }
         case 'tts-voice': {
@@ -130,9 +145,9 @@ export function createCatalogService(deps: {
           const apiKey = await deps.settings.getKey('cartesia')
           if (!apiKey) return []
           try {
-            return await cached('cartesia:voices', refresh, () => fetchCartesiaVoices(apiKey))
+            return await cached('cartesia:voices', apiKey, refresh, () => fetchCartesiaVoices(apiKey))
           } catch {
-            return cache.get('cartesia:voices') ?? []
+            return hitFor('cartesia:voices', apiKey) ?? []
           }
         }
         case 'ai-model': {
