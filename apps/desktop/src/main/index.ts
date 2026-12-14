@@ -124,16 +124,15 @@ function createSettingsWindow(): BrowserWindow {
     show: false,
     webPreferences: webPreferencesFor('settings'),
   })
-  win.on('close', (e) => {
-    if (isQuitting) return
-    e.preventDefault()
-    win.hide()
-  })
+  // Closing settings destroys it (recreated on demand). Do not cancel 'close':
+  // Chromium's SIGTERM/SIGINT shutdown closes all windows and must not be blocked.
   loadPage(win, 'settings')
   return win
 }
 
 function showSettings(): void {
+  if (isQuitting) return
+  if (windows.settings.isDestroyed()) windows.settings = createSettingsWindow()
   const win = windows.settings
   win.show()
   win.focus()
@@ -207,8 +206,9 @@ function main(): void {
     else for (const id of cmds) emitCommand(id)
   })
 
-  // Tray-style app: stay alive with every window hidden.
-  app.on('window-all-closed', () => {})
+  // Overlays are never closed by the user (frameless), so all windows closed
+  // means Chromium is shutting down (SIGTERM/SIGINT): quit through before-quit.
+  app.on('window-all-closed', () => app.quit())
 
   // platform.dispose() is lane C's cleanup hook. Quit waits for it (max 3 s).
   app.on('before-quit', (event) => {
@@ -226,8 +226,16 @@ function main(): void {
         app.quit()
       })
   })
-  process.on('SIGTERM', () => app.quit())
-  process.on('SIGINT', () => app.quit())
+  app.on('will-quit', () => log('will-quit'))
+  app.on('quit', (_e, code) => log(`quit ${code}`))
+  process.on('SIGTERM', () => {
+    log('SIGTERM')
+    app.quit()
+  })
+  process.on('SIGINT', () => {
+    log('SIGINT')
+    app.quit()
+  })
 
   void app.whenReady().then(async () => {
     if (isDevTask && !devTaskNames().includes(taskName)) {
