@@ -56,7 +56,7 @@ export const startMic: StartMic = async (h) => {
       onFlushed?.()
       return
     }
-    if (stopped && onFlushed === null) return
+    if (stopped) return
     const { pcm, rms } = data as { pcm: ArrayBuffer; rms: number }
     const level = levelFromRms(rms)
     stats.chunks++
@@ -83,14 +83,16 @@ export const startMic: StartMic = async (h) => {
       if (stopped) return
       const n = node as AudioWorkletNode
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, FLUSH_TIMEOUT_MS)
-        onFlushed = () => {
+        const finish = (): void => {
           clearTimeout(timer)
+          onFlushed = null
+          stopped = true // no chunk goes out after this, even after a flush timeout
           resolve()
         }
+        const timer = setTimeout(finish, FLUSH_TIMEOUT_MS)
+        onFlushed = finish
         n.port.postMessage('flush')
       })
-      stopped = true
       release()
     },
   }

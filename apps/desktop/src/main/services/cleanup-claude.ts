@@ -47,6 +47,16 @@ function abortError(): Error {
   return e
 }
 
+/** Mark a failure that happened before any output, so a spare-session turn may retry once on a fresh session. */
+function retryable(e: Error): Error {
+  ;(e as Error & { retryable?: boolean }).retryable = true
+  return e
+}
+
+function isRetryable(e: unknown): boolean {
+  return e instanceof Error && (e as Error & { retryable?: boolean }).retryable === true
+}
+
 function buildSystem(o: LaunchOpts): string {
   const lines = [
     'You clean up dictated text. The user message holds one dictation inside <dictation></dictation> tags.',
@@ -118,7 +128,8 @@ export function createClaudeCleanup(): ClaudeCleanup {
   const killAll = (): void => {
     const s = spare
     spare = undefined
-    s?.session.kill('clean-up disposed')
+    // The spare may still be loading the SDK (no session yet): killSlot kills it once it exists.
+    if (s !== undefined) killSlot(s)
     for (const x of inflight) x.kill('clean-up disposed')
     inflight.clear()
   }
@@ -146,6 +157,11 @@ export function createClaudeCleanup(): ClaudeCleanup {
         () => Date.now(),
       )
       slot.session = session
+      if (disposed) {
+        // dispose() ran while the SDK was loading: never start this session.
+        session.kill('clean-up disposed')
+        throw new Error('Clean-up disposed')
+      }
       inflight.add(session)
       try {
         const login = await session.start(START_TIMEOUT_MS)
@@ -192,18 +208,21 @@ export function createClaudeCleanup(): ClaudeCleanup {
   }
 
   /** Take the spare when the key matches (else replace it), and start the next spare right away. */
-  const take = (launch: Launch): Slot => {
-    let slot: Slot
-    if (spare !== undefined && spare.key === launch.key) {
+  const take = (launch: Launch): { slot: Slot; fromSpare: boolean } => {
+    let slot: Slot | undefined
+    let fromSpare = false
+    if (spare !== undefined && spare.key === launch.key && spare.session?.dead === undefined) {
       slot = spare
+      fromSpare = true
       spare = undefined
     } else {
+      // Stale key, or the idle spare's process died: replace it.
       if (spare !== undefined) killSlot(spare)
       spare = undefined
       slot = spawn(launch)
     }
     startSpare(launch)
-    return slot
+    return { slot, fromSpare }
   }
 
   const runTurn = (session: ClaudeSession, text: string, signal: AbortSignal | undefined): Promise<string> =>
@@ -236,7 +255,8 @@ export function createClaudeCleanup(): ClaudeCleanup {
       signal?.addEventListener('abort', onAbort, { once: true })
       try {
         session.send(
-          `<dictation>\n${text}\n</dictation>`,
+          // Dictated text must not close (or reopen) the wrapper early.
+          `<dictation>\n${text.replace(/<(\/?)\s*dictation\s*>/gi, '< $1dictation >')}\n</dictation>`,
           {
             message: (m) => {
               if (m.type !== 'result') return
@@ -247,12 +267,12 @@ export function createClaudeCleanup(): ClaudeCleanup {
               })
             },
             died: (reason) =>
-              finish(() => reject(new Error(`Claude Code session died: ${errText(reason)}`))),
+              finish(() => reject(retryable(new Error(`Claude Code session died: ${errText(reason)}`)))),
           },
           () => Promise.resolve({ content: 'No tools are available.', isError: true }),
         )
       } catch (e) {
-        finish(() => reject(new Error(`Claude Code failed: ${errText(e)}`)))
+        finish(() => reject(retryable(new Error(`Claude Code failed: ${errText(e)}`))))
       }
     })
 
@@ -262,7 +282,18 @@ export function createClaudeCleanup(): ClaudeCleanup {
     if (text.trim() === '') return ''
     lastModel = rest.model !== '' ? rest.model : lastModel
     const launch = toLaunch(rest)
-    const slot = take(launch)
+    const first = take(launch)
+    try {
+      return await attempt(first.slot, text, signal)
+    } catch (e) {
+      // A spare that died while idle (or failed to start) is retried once on a fresh session.
+      if (!first.fromSpare || disposed || (signal as AbortSignal | undefined)?.aborted === true || !(e instanceof Error) || e.name === 'AbortError') throw e
+      if (!isRetryable(e) && !(e as Error & { spareStart?: boolean }).spareStart) throw e
+      return await attempt(spawn(launch), text, signal)
+    }
+  }
+
+  const attempt = async (slot: Slot, text: string, signal: AbortSignal | undefined): Promise<string> => {
     const onAbort = (): void => killSlot(slot)
     signal?.addEventListener('abort', onAbort, { once: true })
     try {
@@ -271,7 +302,9 @@ export function createClaudeCleanup(): ClaudeCleanup {
         await slot.ready
       } catch (e) {
         if (aborted()) throw abortError()
-        throw new Error(errText(e))
+        const err = new Error(errText(e))
+        ;(err as Error & { spareStart?: boolean }).spareStart = true
+        throw err
       }
       if (aborted()) throw abortError()
       return await runTurn(slot.session, text, signal)
