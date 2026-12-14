@@ -91,8 +91,11 @@ export default (async (ctx) => {
             pasted++
             ctx.log(`TURN ${pasted} pasted t=${Math.round(performance.now() - t0)}`)
             if (pasted === copyAt) {
-              // Outside the clipboard lock (not awaited), like a real copy in another app.
-              void sleep(400).then(() => {
+              // Outside the clipboard lock (not awaited), like a real copy in another app. 150 ms is
+              // after the paste (the target app reads the clipboard at once) and before the lock's
+              // 300 ms hold ends, so the next insert or the final restore always sees it, for any
+              // gap and for the last turn too.
+              void sleep(150).then(() => {
                 clipboard.writeText(copyText)
                 ctx.log(`COPY simulated user copy after turn ${pasted}`)
               })
