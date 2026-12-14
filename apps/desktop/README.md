@@ -30,7 +30,8 @@ Run one lane's check without the full app flow (always builds first; runs beside
 
 - `pnpm task <name>` (root) or `pnpm --filter @voice-control/desktop task <name>`; also `--dev-task=<name>`.
 - The app quits when the task finishes, unless the task returns `'keep-open'`. Unknown name: lists the available names, exit code 1.
-- Tasks live in `src/main/dev/<name>.ts` (default export `DevTask`, see `dev/types.ts`). Current: `overlay-demo`, `platform`, `dictation`, `read-aloud`, `catalog`, `codex`, `bundle-check`.
+- Tasks live in `src/main/dev/<name>.ts` (default export `DevTask`, see `dev/types.ts`). Current: `overlay-demo`, `platform`, `dictation`, `read-aloud`, `catalog`, `codex`, `flow`, `bundle-check`.
+- `flow`: the real orchestrator with a fake platform (inserts are logged as `FLOW insert ...`, no key, paste or GNOME shortcut is ever sent). Use temp `VC_SETTINGS_DIR` and `--user-data-dir`: `VC_SETTINGS_DIR=<tmp> pnpm task flow --user-data-dir=<tmp2> --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=<ABS>/fixtures/hello.wav%noloop --seconds 8 [--stub-cleanup empty|fail|echo] [--hold-fail "<msg>"] [--probe "<text>"] [--shot <png>]`.
 - Lanes only add or edit their own `dev/*.ts`; never `package.json` or the lockfile.
 - `--dev-lock` (e.g. `pnpm task platform --dev-lock`): the task takes the single-instance lock, so a GNOME shortcut's `voice-control --toggle-stt` reaches it and is emitted on the command bus (`onCommand` from `main/commands.ts`). Quit the real app first. In task mode main registers no command handlers of its own.
 
@@ -64,6 +65,7 @@ Provider `sherpa` in Settings: Parakeet v2 for dictation, Piper and Kokoro voice
 - Models: `<userData>/models/stt` and `<userData>/models/tts` (downloaded from Settings). Never in the repo.
 - Dev/test env overrides: `VC_MODELS_DIR` (models root, holds `stt/` and `tts/`), `VC_SETTINGS_DIR` (settings store dir).
 - Engines load once and stay warm: the STT recogniser (worker thread) on first dictation, the TTS engine (child process) per voice and speed. Logs: `[stt] sherpa model-load ms=`, `[stt] sherpa final ms_after_end=`, `[tts] sherpa model-load ms=`, `[tts] sherpa first-audio ms=`.
+- Offline: clean-up needs the network, so when `net.isOnline()` is false the orchestrator skips it (no engine call, no warm-up) and inserts the raw text; the pill shows "Not cleaned up: offline".
 - Not downloaded: the pill shows "local model not downloaded" (same path as a missing key).
 - Native files to ship (linux-x64), next to the app, outside the asar (`asarUnpack`):
   - `sherpa-onnx-node` 2.0.4 (STT, Kokoro): `sherpa-onnx-linux-x64/sherpa-onnx.node`, `libsherpa-onnx-c-api.so`, `libonnxruntime.so`.

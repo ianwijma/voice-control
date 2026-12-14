@@ -5,6 +5,7 @@ import {
   type CleanupEngine,
   type CleanupOptions,
   type CommandId,
+  type HoldStatus,
   type KeyProvider,
   type MainToRenderer,
   type Pcm,
@@ -33,9 +34,15 @@ export interface OrchestratorDeps {
   send<C extends keyof MainToRenderer>(win: WindowId, channel: C, payload: MainToRenderer[C]): void
   showOverlay(id: 'stt-overlay' | 'tts-overlay'): void
   log(msg: string): void
+  /** Network reachability (default: always online). Offline skips clean-up. */
+  isOnline?: () => boolean
+  /** Called on every hold-to-talk status change (settings note). */
+  onHoldStatus?: (s: HoldStatus) => void
 }
 
 export interface Orchestrator {
+  /** Whether hold-to-talk is bound, and why not when hold mode fell back to toggle. */
+  holdStatus(): HoldStatus
   /** Registers the toggle shortcuts from settings. Call after platform.init. */
   start(): Promise<void>
   /** Command bus handlers (wire with onCommand). */
@@ -73,6 +80,7 @@ type TtsPhase = 'idle' | 'starting' | 'speaking' | 'paused'
 
 export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   const { services, windows, send, showOverlay, log, hold } = deps
+  const isOnline = deps.isOnline ?? ((): boolean => true)
   const { platform, settings: store } = services
 
   const hide = (id: 'stt-overlay' | 'tts-overlay'): void => {
@@ -164,7 +172,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     sess.onError((err) => {
       if (session === sess) sttFail(err.message)
     })
-    if (s.cleanup.enabled) {
+    if (s.cleanup.enabled && isOnline()) {
       const engine = services.engines[s.ai.cli] as CleanupEngine & {
         warm?: (o: Omit<CleanupOptions, 'signal'>) => void
       }
@@ -183,7 +191,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       }
       const myTyper = startTurnTyper({
         pasteKey: () => platform.pasteKey(),
-        clean: s.cleanup.enabled ? (t) => runCleanup(t, s, true) : async (t) => ({ text: t, failed: null }),
+        clean: s.cleanup.enabled ? (t) => runCleanup(t, s) : async (t) => ({ text: t, failed: null }),
         onCleanupFailed: flash,
         log,
       })
@@ -288,6 +296,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       cleanupFailed = r.failed
     }
 
+    if (cleanupFailed === null && text === '') {
+      // D40: the engine found nothing left to insert (only filler words): not a failure, not an insert.
+      log('cleanup empty, nothing inserted')
+      setSttPhase('idle')
+      hide('stt-overlay')
+      return
+    }
+
     try {
       await platform.pasteText(text)
       log('paste ok')
@@ -310,12 +326,12 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   }
 
   /** Clean the transcript; on any failure fall back to the raw transcript and report the reason (D38). */
-  async function runCleanup(
-    raw: string,
-    s: Settings,
-    // Type mode: an empty result (a turn of only "Um.") is a valid "insert nothing", not a failure.
-    emptyOk = false,
-  ): Promise<{ text: string; failed: string | null }> {
+  async function runCleanup(raw: string, s: Settings): Promise<{ text: string; failed: string | null }> {
+    // D44: offline, the clean-up engine cannot answer: skip it, no wait.
+    if (!isOnline()) {
+      log('cleanup skipped: offline; inserting raw')
+      return { text: raw, failed: 'offline' }
+    }
     const cli = s.ai.cli
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), CLEANUP_TIMEOUT_MS)
@@ -323,7 +339,6 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     try {
       const out = (await services.engines[cli].clean(raw, { ...cleanupOpts(s), signal: ctrl.signal })).trim()
       const ms = Math.round(performance.now() - t0)
-      if (out === '' && !emptyOk) throw new Error('empty clean-up result')
       log(`cleanup cli=${cli} model=${s.ai.model} ms=${ms} ok chars=${out.length}`)
       return { text: out, failed: null }
     } catch (e) {
@@ -572,6 +587,30 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     })
   }
 
+  // D41: hold status for the settings note.
+  let holdStatus: HoldStatus = { active: false, reason: null }
+  const setHoldStatus = (s: HoldStatus): void => {
+    if (
+      holdStatus.active === s.active &&
+      holdStatus.reason === s.reason &&
+      holdStatus.toggleFailed === s.toggleFailed
+    ) {
+      return
+    }
+    holdStatus = s
+    deps.onHoldStatus?.(s)
+  }
+  /** Human text for a hold bind failure (raw portal / backend message in, short sentence out). */
+  function friendlyHoldReason(raw: string | undefined): string {
+    if (raw === undefined) return 'hold-to-talk is not supported here'
+    if (raw.includes('cancelled by the user') || raw.includes('response 1')) {
+      return 'GNOME did not allow the shortcut (permission not given)'
+    }
+    if (raw.includes('does not know app id')) return 'the app is not installed for GNOME (desktop file missing)'
+    if (raw.includes('hold binding lost')) return 'the shortcut binding was lost'
+    return raw.length > 120 ? raw.slice(0, 120) : raw
+  }
+
   // Hold-to-talk: key down starts dictation, key up finishes it.
   let holdRegistered: string | undefined
   let holdToken = 0
@@ -609,19 +648,28 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         holdRegistered = accel
         holdFailedFor = undefined
         const token = ++holdToken
+        setHoldStatus({ active: false, reason: null }) // pending bind
         const fallBack = (reason: string): void => {
           if (token !== holdToken || disposed) return // superseded by a newer registration
           holdRegistered = undefined
           holdFailedFor = accel
+          setHoldStatus({ active: false, reason: friendlyHoldReason(reason) })
           log(`${reason}; falling back to toggle`)
           shortcutChain = shortcutChain.then(async () => {
             if (disposed || token !== holdToken) return // a newer step ran meanwhile
             await hold.unregister().catch((e: unknown) => log(`hold unregister failed: ${errMsg(e)}`))
             await registerToggleNow('toggle-stt', accel)
+            // The fallback itself failed: say so, the shortcut does nothing now.
+            if (registered['toggle-stt'] !== accel && !disposed && token === holdToken) {
+              setHoldStatus({ active: false, reason: friendlyHoldReason(reason), toggleFailed: true })
+            }
           })
         }
         const attempt = hold.register(accel, holdDown, holdUp, () => fallBack('hold binding lost')).then(
-          () => log(`hold shortcut registered ${accel}`),
+          () => {
+            log(`hold shortcut registered ${accel}`)
+            if (token === holdToken && !disposed) setHoldStatus({ active: true, reason: null })
+          },
           (e: unknown) => fallBack(`hold register failed: ${errMsg(e)}`),
         )
         // A GNOME consent dialog can keep the bind open for minutes: do not block the chain on it.
@@ -630,6 +678,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       }
       holdToken++
       holdFailedFor = undefined
+      setHoldStatus(
+        hold === undefined && s.stt.mode === 'hold' && accel !== ''
+          ? { active: false, reason: friendlyHoldReason(undefined) }
+          : { active: false, reason: null },
+      )
       if (holdRegistered !== undefined) {
         holdRegistered = undefined
         await hold?.unregister().catch((e: unknown) => log(`hold unregister failed: ${errMsg(e)}`))
@@ -651,6 +704,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   }
 
   return {
+    holdStatus: () => holdStatus,
     async start() {
       try {
         const s = await store.get()
