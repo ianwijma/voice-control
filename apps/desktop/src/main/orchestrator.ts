@@ -20,6 +20,7 @@ import {
   type WindowId,
 } from '../shared/contracts'
 import { emitCommand } from './commands'
+import { startTurnTyper, type TurnTyper } from './platform/turn-typer'
 import type { Services } from './services'
 
 export interface OrchestratorDeps {
@@ -82,6 +83,12 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   let session: SttSession | null = null
   let sttHideTimer: NodeJS.Timeout | null = null
   let micStopped: (() => void) | null = null
+  // Type-as-you-go: the per-dictation turn inserter, its run id and the first clean-up failure reason.
+  let typer: TurnTyper | null = null
+  // The typer sttFinish is waiting on (already detached from `typer`); quit must still cancel it.
+  let finishingTyper: TurnTyper | null = null
+  let sttRun = 0
+  let typerCleanupFailure: string | null = null
 
   const setSttPhase = (p: SttPhase): void => {
     sttPhase = p
@@ -105,6 +112,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     log(`stt error: ${message}`)
     session?.cancel()
     session = null
+    void typer?.cancel()
+    typer = null
     micStopped = null
     setSttPhase('idle')
     showOverlay('stt-overlay')
@@ -148,6 +157,28 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       }
       if (typeof engine.warm === 'function') engine.warm(cleanupOpts(s))
     }
+    const myRun = ++sttRun
+    if (s.stt.insertMode === 'type') {
+      typerCleanupFailure = null
+      // D38 in type mode: the raw turns are inserted and the failure is remembered; the pill shows
+      // the error once, at the end of the dictation, after the last insert. No pill change before
+      // that: any non-listening state stops the mic in the overlay (renderer/boot/stt-overlay.ts).
+      const flash = (reason: string): void => {
+        if (sttRun !== myRun || (sttPhase !== 'listening' && sttPhase !== 'processing')) return
+        typerCleanupFailure ??= reason
+        log('cleanup failed, inserted raw')
+      }
+      const myTyper = startTurnTyper({
+        pasteKey: () => platform.pasteKey(),
+        clean: s.cleanup.enabled ? (t) => runCleanup(t, s, true) : async (t) => ({ text: t, failed: null }),
+        onCleanupFailed: flash,
+        log,
+      })
+      typer = myTyper
+      sess.onTurn((t) => {
+        if (session === sess) myTyper.push(t)
+      })
+    }
     showOverlay('stt-overlay')
     setSttPhase('listening')
     sttSend({ state: 'listening' })
@@ -190,6 +221,36 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (session !== sess) return
     session = null
     log(`stt transcript chars=${transcript.length}${logText ? ` text=${JSON.stringify(transcript)}` : ''}`)
+
+    // Type mode: turns were inserted while speaking; wait for the queue, no clean-up or paste here.
+    const myTyper = typer
+    if (myTyper) {
+      typer = null
+      finishingTyper = myTyper
+      let r: Awaited<ReturnType<TurnTyper['finish']>>
+      try {
+        r = await myTyper.finish()
+      } finally {
+        if (finishingTyper === myTyper) finishingTyper = null
+        setSttPhase('idle')
+      }
+      if (r.error) {
+        log(`paste failed: ${r.error.message}`)
+        sttSend({ state: 'error', message: `Paste failed: ${r.error.message}` })
+        scheduleSttHide(ERROR_HIDE_MS)
+      } else if (transcript === '') {
+        hide('stt-overlay')
+      } else if (typerCleanupFailure !== null) {
+        sttSend({ state: 'error', message: `Not cleaned up: ${typerCleanupFailure}` })
+        scheduleSttHide(ERROR_HIDE_MS)
+      } else {
+        log(`type done turns=${r.inserted}`)
+        sttSend({ state: 'done' })
+        scheduleSttHide(DONE_HIDE_MS)
+      }
+      return
+    }
+
     if (transcript === '') {
       setSttPhase('idle')
       hide('stt-overlay')
@@ -197,13 +258,18 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     }
 
     let text = transcript
+    let cleanupFailed: string | null = null
     let s: Settings | null = null
     try {
       s = await store.get()
     } catch (e) {
       log(`settings unavailable for clean-up, pasting raw: ${errMsg(e)}`)
     }
-    if (s?.cleanup.enabled) text = await runCleanup(transcript, s)
+    if (s?.cleanup.enabled) {
+      const r = await runCleanup(transcript, s)
+      text = r.text
+      cleanupFailed = r.failed
+    }
 
     try {
       await platform.pasteText(text)
@@ -216,12 +282,23 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       return
     }
     setSttPhase('idle')
+    if (cleanupFailed !== null) {
+      log('cleanup failed, inserted raw')
+      sttSend({ state: 'error', message: `Not cleaned up: ${cleanupFailed}` })
+      scheduleSttHide(ERROR_HIDE_MS)
+      return
+    }
     sttSend({ state: 'done' })
     scheduleSttHide(DONE_HIDE_MS)
   }
 
-  /** Clean the transcript; on any failure fall back to the raw transcript (default, open question). */
-  async function runCleanup(raw: string, s: Settings): Promise<string> {
+  /** Clean the transcript; on any failure fall back to the raw transcript and report the reason (D38). */
+  async function runCleanup(
+    raw: string,
+    s: Settings,
+    // Type mode: an empty result (a turn of only "Um.") is a valid "insert nothing", not a failure.
+    emptyOk = false,
+  ): Promise<{ text: string; failed: string | null }> {
     const cli = s.ai.cli
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), CLEANUP_TIMEOUT_MS)
@@ -229,13 +306,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     try {
       const out = (await services.engines[cli].clean(raw, { ...cleanupOpts(s), signal: ctrl.signal })).trim()
       const ms = Math.round(performance.now() - t0)
-      if (out === '') throw new Error('empty clean-up result')
+      if (out === '' && !emptyOk) throw new Error('empty clean-up result')
       log(`cleanup cli=${cli} model=${s.ai.model} ms=${ms} ok chars=${out.length}`)
-      return out
+      return { text: out, failed: null }
     } catch (e) {
       const ms = Math.round(performance.now() - t0)
       log(`cleanup cli=${cli} model=${s.ai.model} ms=${ms} failed: ${errMsg(e)}; pasting raw transcript`)
-      return raw
+      return { text: raw, failed: ctrl.signal.aborted ? 'timeout' : errMsg(e) }
     } finally {
       clearTimeout(timer)
     }
@@ -574,6 +651,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       ttsEnd()
       session?.cancel()
       session = null
+      // Quit waits for the clipboard restore (index.ts caps the wait at 3 s).
+      const typerEnds = [typer, finishingTyper].map((t) => t?.cancel())
+      typer = null
+      finishingTyper = null
       micStopped = null
       if (sttHideTimer) clearTimeout(sttHideTimer)
       if (ttsHideTimer) clearTimeout(ttsHideTimer)
@@ -586,7 +667,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           delete registered[id]
         }
       })
-      await Promise.all([shortcutChain, escChain])
+      await Promise.all([shortcutChain, escChain, ...typerEnds])
     },
   }
 }

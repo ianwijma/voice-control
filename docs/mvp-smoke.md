@@ -2,7 +2,7 @@
 
 Automated smoke (GNOME 50 Wayland, fake mic file, injected keys) passed: dictation with Claude and Codex into Text Editor, Firefox and Ptyxis; read-aloud speak/pause/resume/Esc; live accent, voice and shortcut changes. What it cannot prove is below. Run each on a real session with real keys. Keep volume low.
 
-Setup: `pnpm start`, open Settings, save Deepgram and Cartesia keys. Default Ctrl+Alt+D clashes with GNOME show-desktop: pick another dictation shortcut first (for example Ctrl+Alt+Shift+9).
+Setup: `pnpm start`, open Settings, save Deepgram and Cartesia keys. The default dictation shortcut is Ctrl+Shift+A.
 
 ## Checklist
 
@@ -28,9 +28,15 @@ Setup: `pnpm start`, open Settings, save Deepgram and Cartesia keys. Default Ctr
    - Remove the Cartesia key, try read-aloud. Disconnect the network, try dictation.
    - Pass: the pill shows a short error and hides itself; the app keeps working.
 8. X11 session (only if one ever exists)
-   - Repeat 1 to 4 on GNOME on Xorg or another X11 desktop.
+   - Repeat 1 to 4 and 9 on GNOME on Xorg or another X11 desktop.
    - Pass: same results. Until then X11 is unverified (decision 24).
-9. After quitting
+9. Type as you go (live mic)
+   - Settings, Insert mode: Type as you go. Focus Text Editor, start dictation, speak three sentences with a pause after each, stop.
+   - Pass: each sentence appears about when you finish it (while you are still dictating), in order, separated by one space; accents such as é ö — survive; the pill says done.
+   - Pass: your previous clipboard text is back afterwards. Copy something else mid-dictation: that newer copy is what you have afterwards.
+   - Repeat with clean-up on: each sentence is cleaned and appears with some lag per turn.
+   - Break clean-up (wrong model name in Settings): sentences still appear raw and the rest of the turns are inserted raw without trying clean-up again, and the pill shows "Not cleaned up: ..." once, after the last insert (not while dictating).
+10. After quitting
    - Quit from the tray, run `dconf list /org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/`.
    - Pass: no `voice-control-*` entries remain.
 10. ElevenLabs read-aloud

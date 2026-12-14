@@ -11,10 +11,13 @@
 | Shortcut | GNOME custom keybinding (`dconf`) runs `bin/voice-control --<cmd>` | Electron `globalShortcut` | Electron `globalShortcut` |
 | Read selection | PRIMARY over XWayland (`clipboard.selection`) | PRIMARY (`clipboard.selection`) | Cmd+C via `osascript`, read clipboard |
 | Paste | clipboard + Shift+Insert via Mutter RemoteDesktop D-Bus | clipboard + `xdotool key shift+Insert` | clipboard + Cmd+V via `osascript` |
-| Type | throws: non-ASCII dropped (S2); V0 | `xdotool type` | `osascript keystroke` |
+| Type (app insert mode "Type as you go") | per turn: clipboard + `pasteKey()` (Shift+Insert). Verified when V0 live tests pass; `typeText` itself throws (non-ASCII dropped, S2) | per turn: clipboard + `xdotool key shift+Insert`, unverified | per turn: clipboard + Cmd+V, unverified |
+| `typeText` (raw key typing, not used by the app) | throws: non-ASCII dropped (S2) | `xdotool type` | `osascript keystroke` |
 
-Dev task: `pnpm task platform --dev-lock step=<read|paste|type|shortcut> [accel=..] [wait=s] [delay=s] [text=..]`
-(default accel `Ctrl+Alt+Shift+J`, wait 20, delay 3, text `hello`). The Wayland shortcut command uses `VC_LAUNCHER` if set, else `apps/desktop/bin/voice-control`.
+Type as you go (`turn-typer.ts`): each final STT turn is (optionally cleaned and) inserted as it arrives, with a leading space after the first. Per turn, inside the clipboard lock: write text, wait 50 ms, read back, `pasteKey()`, wait 300 ms. The user's clipboard text is saved at the first turn and restored when dictation ends. If the user copies something mid-dictation, their newest copy is restored instead. If they copy after the last turn, it is left alone. Clean-up failure inserts the raw turn, and after the first failure the rest of the session is inserted raw (clean-up is not tried again). An empty clean-up result inserts nothing for that turn and is not a failure; the pill shows `Not cleaned up` when dictation ends (not while listening: any other pill state stops the mic).
+
+Dev task: `pnpm task platform --dev-lock step=<read|paste|type|shortcut|turns> [accel=..] [wait=s] [delay=s] [text=..] [gap=s] [copy=n:TEXT]`
+(default accel `Ctrl+Alt+Shift+J`, wait 20, delay 3, text `hello`). Test-only env `VC_TEST_NO_GNOME_BINDINGS=1` makes the Wayland backend leave GNOME bindings alone (no init/dispose cleanup, no registration), so a test instance does not clobber another running instance's bindings; drive it with `voice-control --user-data-dir=<same dir> --toggle-stt`. `step=turns text="a|b|c" gap=2` pushes each `|` part as a turn through the typer (identity clean-up) and logs `TURN n pasted t=<ms>`, `TURNS done inserted=N` and a `CLIPBOARD` verdict; `copy=1:TEXT` simulates the user copying TEXT right after turn 1 (expected verdict: kept user copy). The Wayland shortcut command uses `VC_LAUNCHER` if set, else `apps/desktop/bin/voice-control`.
 
 ## Manual check: X11 (Debian 13 GNOME on Xorg VM, decision 24)
 
@@ -40,7 +43,8 @@ Grant Accessibility permission to Terminal and Electron first.
 
 ## Known limits
 
-- Clipboard restore is text only; images and rich formats are lost.
-- `typeText` is not supported on Wayland (use `pasteText`).
+- Clipboard restore is text only; images and rich formats are lost (also in type as you go, which holds the clipboard for the whole dictation).
+- Type as you go: the clipboard shows dictated text while dictating; a clipboard manager may record each turn in its history.
+- `typeText` is not supported on Wayland (use `pasteText` or per-turn `pasteKey`).
 - Esc start race: the bare-Escape binding is written asynchronously, so Esc right after reading starts may not stop yet.
 - Seen once: a `dconf write` hung ~25 s and timed out (dconf-service busy); the next run was instant. Not reproduced.

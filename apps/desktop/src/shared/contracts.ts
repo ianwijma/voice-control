@@ -39,7 +39,7 @@ export const REASONING_ORDER: readonly ReasoningLevel[] = [
   'high',
   'xhigh',
 ]
-/** Electron accelerator string, e.g. 'Ctrl+Alt+D'. */
+/** Electron accelerator string, e.g. 'Ctrl+Shift+A'. */
 export type Accelerator = string
 /** CSS colour, e.g. '#5ea8ff'. */
 export type Accent = string
@@ -96,7 +96,7 @@ export const DEFAULT_SETTINGS: Settings = {
   stt: {
     provider: 'deepgram',
     model: 'flux-general-en',
-    shortcut: 'Ctrl+Alt+D',
+    shortcut: 'Ctrl+Shift+A',
     mode: 'toggle',
     insertMode: 'paste',
     accent: '#5ea8ff',
@@ -233,6 +233,8 @@ export interface Platform {
   pauseShortcuts(paused: boolean): Promise<void>
   readSelection(): Promise<string>
   pasteText(text: string): Promise<void>
+  /** Sends only the paste key (no clipboard work). Used by type-as-you-go per-turn paste. */
+  pasteKey(): Promise<void>
   typeText(text: string): Promise<void>
 }
 
