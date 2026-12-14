@@ -4,19 +4,21 @@ import './settings.css'
 import { buildAiPage } from './ai'
 import { buildCleanupPage } from './cleanup'
 import { el, errMsg, icon } from './dom'
+import { buildGeneralPage } from './general'
 import { loadKeys } from './keys'
 import { stopAllRecorders } from './recorder'
 import { initState, onStatus } from './state'
 import { buildSttPage } from './stt'
 import { buildTtsPage } from './tts'
 
-type PageId = 'stt' | 'cleanup' | 'tts' | 'ai'
+type PageId = 'stt' | 'cleanup' | 'tts' | 'ai' | 'general'
 
 const PAGES: { id: PageId; title: string; build: () => HTMLElement }[] = [
   { id: 'stt', title: 'Speech-to-text', build: buildSttPage },
   { id: 'cleanup', title: 'Text clean-up', build: buildCleanupPage },
   { id: 'tts', title: 'Text-to-speech', build: buildTtsPage },
   { id: 'ai', title: 'AI model', build: buildAiPage },
+  { id: 'general', title: 'General', build: buildGeneralPage },
 ]
 
 function mount(root: HTMLElement): void {

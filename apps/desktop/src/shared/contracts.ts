@@ -88,9 +88,16 @@ export interface Settings {
       codex: string
     }
   }
+  general: {
+    /** Start the app (hidden, in the tray) when the user logs in. */
+    launchAtLogin: boolean
+  }
   /** Starred picker items, as `kind:provider:id` (kind = stt | tts | ai). */
   favourites: string[]
 }
+
+/** Start without opening the settings window (used by the login autostart entry). */
+export const HIDDEN_FLAG = '--hidden'
 
 export const DEFAULT_SETTINGS: Settings = {
   stt: {
@@ -121,6 +128,9 @@ export const DEFAULT_SETTINGS: Settings = {
     model: 'haiku',
     reasoning: 'none',
     configDir: { claude: '', codex: '' },
+  },
+  general: {
+    launchAtLogin: false,
   },
   favourites: [],
 }

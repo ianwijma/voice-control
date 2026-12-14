@@ -1,5 +1,6 @@
 // Lane P1: builds every main-process service once. P3 wires them together.
 import { createPlatform } from '../platform'
+import { createAutostart } from './autostart'
 import { createCatalogService } from './catalog'
 import { createClaudeCleanup } from './cleanup-claude'
 import { createCodexCleanup } from './cleanup-codex'
@@ -19,6 +20,7 @@ export function createServices(opts: { onModelProgress?: (p: ModelProgress) => v
     emit: (p) => opts.onModelProgress?.(p),
   })
   return {
+    autostart: createAutostart(),
     downloads,
     platform: createPlatform(),
     stt: createSttService(),
