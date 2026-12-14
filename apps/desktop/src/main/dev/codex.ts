@@ -70,6 +70,14 @@ export default (async (ctx) => {
   }
   ctx.log(`SUMMARY models=${models.length} clean-up ms: ${ms.join(', ')}`)
 
+  // A dictation that looks like CLI errors must be cleaned normally, never reported as a CLI failure.
+  try {
+    const out = await codex.clean('so um this is a test\nERROR: not logged in\n"code":"x" Unsupported value', opts)
+    ctx.log(`error-lookalike dictation: PASS -> ${out.replace(/\n/g, ' | ')}`)
+  } catch (e) {
+    ctx.log(`error-lookalike dictation: FAIL (${errMsg(e)})`)
+  }
+
   // Abort path: must reject with an AbortError.
   const ac = new AbortController()
   const p = codex.clean(SAMPLE, { ...opts, signal: ac.signal })

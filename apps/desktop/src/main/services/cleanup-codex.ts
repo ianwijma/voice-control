@@ -205,8 +205,8 @@ function stripWrapper(text: string): string {
  * "type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"},"status":400}
  * -> the levels the contract knows, lowest first.
  */
-function parseSupported(all: string): ReasoningLevel[] | undefined {
-  const stderr = cliErrors(all)
+function parseSupported(stdout: string): ReasoningLevel[] | undefined {
+  const stderr = failedMessage(stdout)
   if (!stderr.includes('"param":"reasoning.effort"') || !stderr.includes('"code":"unsupported_value"')) {
     return undefined
   }
@@ -218,23 +218,31 @@ function parseSupported(all: string): ReasoningLevel[] | undefined {
 }
 
 /**
- * Only the CLI's own `ERROR: ...` lines of stderr. `codex exec` also echoes the prompt (the dictation) on
- * stderr, so nothing else may be matched or put in an Error.
+ * The failure message from the structured `--json` events on stdout (`{"type":"turn.failed","error":
+ * {"message":...}}`). `codex exec` echoes the prompt (the dictation) on stderr, so stderr is never
+ * matched and never put in an Error; the dictation is not part of the JSON events.
  */
-function cliErrors(stderr: string): string {
-  return stderr
-    .split('\n')
-    .filter((l) => l.startsWith('ERROR: '))
-    .join('\n')
+function failedMessage(stdout: string): string {
+  let msg = ''
+  for (const line of stdout.split('\n')) {
+    if (!line.startsWith('{')) continue
+    try {
+      const ev = JSON.parse(line) as { type?: unknown; error?: { message?: unknown } }
+      if (ev.type === 'turn.failed' && typeof ev.error?.message === 'string') msg = ev.error.message
+    } catch {
+      // not an event line
+    }
+  }
+  return msg
 }
 
-/** Error text built only from CLI error lines (never stdout, never the echoed dictation). */
+/** Error text built only from the failed-turn event (never stderr, never the dictation). */
 function failure(r: RunResult): Error {
-  const errs = cliErrors(r.stderr)
+  const errs = failedMessage(r.stdout)
   const code = /"code":"([a-z_]+)"/.exec(errs)?.[1]
   const status = /"status":(\d+)/.exec(errs)?.[1]
-  // Real not-logged-in line: `ERROR: unexpected status 401 Unauthorized: Missing bearer ...`
-  if (/^ERROR: unexpected status 401|^ERROR: .*not logged in/im.test(errs)) {
+  // Real not-logged-in failure: `unexpected status 401 Unauthorized: Missing bearer ...`
+  if (/unexpected status 401|"status":401/.test(errs)) {
     return new Error('Codex is not logged in: run codex login.')
   }
   if (code !== undefined) {
@@ -276,6 +284,7 @@ export function createCodexCleanup(): CleanupEngine {
       const args = [
         'exec',
         '--ephemeral',
+        '--json',
         '--skip-git-repo-check',
         '--ignore-user-config',
         '--ignore-rules',
@@ -340,11 +349,11 @@ export function createCodexCleanup(): CleanupEngine {
     if (known !== undefined && !known.includes(level)) level = known[0] as ReasoningLevel
     let r = await exec(text, rest, level, signal, deadline - Date.now())
     if (r.code !== 0) {
-      const supported = parseSupported(r.stderr)
+      const supported = parseSupported(r.stdout)
       if (supported !== undefined && !supported.includes(level)) {
         // Unsupported level (contract: use the model's lowest level): remember and retry once.
         learned.set(key, supported)
-        noneOk.delete(key) // a rejected level stops being listed
+        if (level === 'none') noneOk.delete(key) // None stops being listed
         level = supported[0] as ReasoningLevel
         const left = deadline - Date.now()
         if (left < MIN_RETRY_MS) throw new Error(`Codex timed out after ${CLEAN_TIMEOUT_MS / 1000} s`)
