@@ -123,7 +123,9 @@ export function buildTtsPage(): HTMLElement {
     'aria-label': 'Speed',
   })
   const speedOut = el('output', { for: 'speed' })
-  const paintSpeed = (v: number): void => {
+  const paintSpeed = (saved: number): void => {
+    // A saved value outside the slider range (older builds allowed up to 2.0) shows clamped.
+    const v = Math.min(1.5, Math.max(0.6, Number.isFinite(saved) ? saved : 1))
     speed.value = String(v)
     speedOut.textContent = `${v.toFixed(1)}x`
     speed.style.setProperty('--p', `${((v - 0.6) / 0.9) * 100}%`)

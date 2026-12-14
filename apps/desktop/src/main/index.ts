@@ -250,7 +250,15 @@ function main(): void {
     // (it would touch the running app's global bindings).
     const platform = isDevTask ? undefined : services?.platform
     const timeout = new Promise<void>((resolve) => setTimeout(resolve, 3000))
-    void Promise.race([platform ? platform.dispose() : Promise.resolve(), timeout])
+    // The orchestrator goes first: it stops reads/dictation and makes later shortcut
+    // registrations no-ops, so nothing can re-bind Esc after the platform is gone.
+    const shutdown = async (): Promise<void> => {
+      await (orchestrator?.dispose() ?? Promise.resolve()).catch((err: unknown) =>
+        log(`orchestrator.dispose failed: ${String(err)}`),
+      )
+      if (platform) await platform.dispose()
+    }
+    void Promise.race([shutdown(), timeout])
       .catch((err: unknown) => log(`platform.dispose failed: ${String(err)}`))
       .then(() => {
         disposeDone = true

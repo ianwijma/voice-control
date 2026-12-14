@@ -146,12 +146,15 @@ describe("every speakable clause needs its own audio (finding 7)", () => {
   const firstOnly = (withDone: boolean) => {
     let clause = 0
     return (ws: WebSocket, msg: Msg) => {
-      if (msg.flush === true) send(ws, { type: "flush_done", done: false, flush_done: true, context_id: msg.context_id })
-      else if (msg.continue === false) {
+      if (msg.continue === false) {
         if (withDone) send(ws, { type: "done", done: true, context_id: msg.context_id })
-      } else if (typeof msg.transcript === "string" && msg.transcript !== "") {
-        if (clause++ === 0) send(ws, { type: "chunk", data: pcm, context_id: msg.context_id })
+        return
       }
+      // The text and its flush travel in one message: audio first, then the flush_done.
+      if (typeof msg.transcript === "string" && msg.transcript !== "" && clause++ === 0) {
+        send(ws, { type: "chunk", data: pcm, context_id: msg.context_id })
+      }
+      if (msg.flush === true) send(ws, { type: "flush_done", done: false, flush_done: true, context_id: msg.context_id })
     }
   }
 
@@ -174,9 +177,12 @@ describe("every speakable clause needs its own audio (finding 7)", () => {
   it.live("a silent punctuation-only clause between spoken ones is fine; every spoken clause with audio succeeds", () =>
     Effect.gen(function*() {
       const { url } = yield* server((ws, msg) => {
+        if (msg.continue === false) {
+          send(ws, { type: "done", done: true, context_id: msg.context_id })
+          return
+        }
+        if (typeof msg.transcript === "string" && /[a-z]/i.test(msg.transcript)) send(ws, { type: "chunk", data: pcm, context_id: msg.context_id })
         if (msg.flush === true) send(ws, { type: "flush_done", done: false, flush_done: true, context_id: msg.context_id })
-        else if (msg.continue === false) send(ws, { type: "done", done: true, context_id: msg.context_id })
-        else if (typeof msg.transcript === "string" && /[a-z]/i.test(msg.transcript)) send(ws, { type: "chunk", data: pcm, context_id: msg.context_id })
       })
       const { exit } = yield* turn({ baseUrl: url }, ["Hello there.", "…", "How are you?"])
       assert.isTrue(Exit.isSuccess(exit), String(exit))

@@ -39,6 +39,8 @@ export interface Orchestrator {
   onTtsPlayback(ev: TtsPlaybackEvent): void
   /** After every successful settings:set. */
   applySettings(saved: Settings): void
+  /** On quit: stop everything and release every global binding. Later registrations are no-ops. */
+  dispose(): Promise<void>
 }
 
 const ERROR_HIDE_MS = 2500
@@ -160,11 +162,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     setSttPhase('processing')
     sttSend({ state: 'processing' })
     // The renderer stops the mic and sends 'stopped' after the last pcm chunk.
+    let myStopped: (() => void) | null = null
     const stopped = new Promise<void>((resolve) => {
+      myStopped = resolve
       micStopped = resolve
     })
     await Promise.race([stopped, sleep(MIC_STOP_WAIT_MS)])
-    micStopped = null
+    // Only clear our own signal: a newer dictation may have installed its own meanwhile.
+    if (micStopped === myStopped) micStopped = null
     if (session !== sess) return // failed or cancelled meanwhile
 
     let transcript: string
@@ -261,13 +266,17 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   // Esc register/unregister run one at a time, so a stop right after the start
   // cannot leave a bare Escape binding behind (unregister finishing before register).
   let escChain: Promise<void> = Promise.resolve()
+  // After dispose every registration is a no-op, including ones already queued.
+  let disposed = false
   const registerEsc = (): void => {
-    escChain = escChain.then(() =>
-      platform
+    if (disposed) return
+    escChain = escChain.then(() => {
+      if (disposed) return
+      return platform
         .registerShortcut('esc', 'Escape', () => emitCommand('stop'))
         .then(() => log('shortcut registered esc Escape'))
-        .catch((e: unknown) => log(`register esc failed: ${errMsg(e)}`)),
-    )
+        .catch((e: unknown) => log(`register esc failed: ${errMsg(e)}`))
+    })
   }
   const unregisterEsc = (): void => {
     escChain = escChain.then(() =>
@@ -342,18 +351,22 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     const ctrl = new AbortController()
     abort = ctrl
     pauseRequested = false
+    // Drop a pause the player kept for a read that had just ended, so this read starts playing.
+    send('tts-overlay', 'tts:control', 'stop')
     setTtsPhase('speaking')
     showOverlay('tts-overlay')
     ttsSend({ state: 'speaking' })
     registerEsc()
 
-    log(`tts speak voice=${s.tts.voice || '(default)'} speed=${s.tts.speed} model=${s.tts.model}`)
+    // A saved speed outside the supported 0.6-1.5 range is clamped on use.
+    const speed = Number.isFinite(s.tts.speed) ? Math.min(1.5, Math.max(0.6, s.tts.speed)) : 1
+    log(`tts speak voice=${s.tts.voice || '(default)'} speed=${speed} model=${s.tts.model}`)
     try {
       const stream = services.tts.speak(text, {
         apiKey,
         model: s.tts.model,
         voice: s.tts.voice,
-        speed: s.tts.speed,
+        speed,
         signal: ctrl.signal,
       })
       for await (const pcm of stream) {
@@ -423,13 +436,15 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   const registered: Partial<Record<'toggle-stt' | 'toggle-tts', string>> = {}
 
   function registerToggle(id: 'toggle-stt' | 'toggle-tts', accel: string): void {
+    if (disposed) return
     shortcutChain = shortcutChain.then(async () => {
+      if (disposed) return
       const slot: ShortcutId = id
       if (registered[id] !== undefined) {
         await platform.unregisterShortcut(slot).catch((e: unknown) => log(`unregister ${id} failed: ${errMsg(e)}`))
         delete registered[id]
       }
-      if (accel === '') return
+      if (accel === '' || disposed) return
       try {
         await platform.registerShortcut(slot, accel, () => emitCommand(id))
         registered[id] = accel
@@ -511,6 +526,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           break
         case 'ended':
           ttsEnd()
+          // A pause that crossed this event in flight would leave the idle player with a pending pause.
+          send('tts-overlay', 'tts:control', 'stop')
           ttsSend({ state: 'finished' })
           scheduleTtsHide(DONE_HIDE_MS)
           break
@@ -525,11 +542,39 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     applySettings(saved) {
       const prev = lastSettings
       lastSettings = saved
-      if (!prev) return
-      const changed = diff(prev, saved)
+      const changed = prev ? diff(prev, saved) : []
       log(`settings applied: ${changed.length > 0 ? changed.join(', ') : 'nothing changed'}`)
-      if (changed.includes('stt.shortcut')) registerToggle('toggle-stt', saved.stt.shortcut)
-      if (changed.includes('tts.shortcut')) registerToggle('toggle-tts', saved.tts.shortcut)
+      // Register when the shortcut changed, or when it is not bound yet: start() could not read the
+      // settings, or an earlier registration failed. Every save is a retry.
+      const want = (accel: string): string | undefined => (accel === '' ? undefined : accel)
+      if (changed.includes('stt.shortcut') || registered['toggle-stt'] !== want(saved.stt.shortcut)) {
+        registerToggle('toggle-stt', saved.stt.shortcut)
+      }
+      if (changed.includes('tts.shortcut') || registered['toggle-tts'] !== want(saved.tts.shortcut)) {
+        registerToggle('toggle-tts', saved.tts.shortcut)
+      }
+    },
+
+    async dispose() {
+      if (disposed) return
+      disposed = true
+      // Stop any read or dictation, then release every binding. Queued registrations are no-ops now.
+      ttsEnd()
+      session?.cancel()
+      session = null
+      micStopped = null
+      if (sttHideTimer) clearTimeout(sttHideTimer)
+      if (ttsHideTimer) clearTimeout(ttsHideTimer)
+      sttHideTimer = null
+      ttsHideTimer = null
+      shortcutChain = shortcutChain.then(async () => {
+        for (const id of ['toggle-stt', 'toggle-tts'] as const) {
+          if (registered[id] === undefined) continue
+          await platform.unregisterShortcut(id).catch((e: unknown) => log(`unregister ${id} failed: ${errMsg(e)}`))
+          delete registered[id]
+        }
+      })
+      await Promise.all([shortcutChain, escChain])
     },
   }
 }

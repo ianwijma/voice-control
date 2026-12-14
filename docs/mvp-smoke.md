@@ -8,7 +8,7 @@ Setup: `pnpm start`, open Settings, save Deepgram and Cartesia keys. Default Ctr
 
 1. Live microphone dictation
    - Focus a text field, press the dictation shortcut, say a sentence with an "uh" and a self-correction, press it again.
-   - Pass: the cleaned sentence (no "uh", correction applied) appears in the field within a few seconds, and your previous clipboard is back.
+   - Pass: the cleaned sentence (no "uh", correction applied) appears in the field within a few seconds, and your previous clipboard is back (plain text only; an image or file in the clipboard is not restored).
 2. Listening by ear (read-aloud)
    - Select a paragraph (5+ sentences), press the read-aloud shortcut.
    - Pass: you hear the whole paragraph in natural speech with no gaps or cut-off after the first sentence.
