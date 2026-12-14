@@ -1,0 +1,10 @@
+{
+  "name": "overlay-shortcut-spike",
+  "version": "0.0.1",
+  "private": true,
+  "description": "S1 throwaway spike: transparent overlay pill + global shortcut on Linux",
+  "main": "main.js",
+  "devDependencies": {
+    "electron": "^45.7.0"
+  }
+}

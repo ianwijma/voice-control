@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>S1 spike editor</title>
+<body style="font:16px sans-serif;background:#f4f4f4">
+<p>Fake editor. Keeps focus; logs focus, blur and keys.</p>
+<textarea id="t" autofocus style="width:95%;height:150px"></textarea>
+<script>
+  const t = document.getElementById('t');
+  t.focus();
+  addEventListener('keydown', (e) => console.log('keydown key=' + e.key + ' ctrl=' + e.ctrlKey + ' alt=' + e.altKey));
+  addEventListener('focus', () => console.log('dom focus'));
+  addEventListener('blur', () => console.log('dom blur'));
+</script>
+</body>

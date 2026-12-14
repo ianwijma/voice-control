@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Voice Control Overlay Spike
+# Copy to ~/.local/share/applications/ and replace SPIKE_DIR with the absolute path of spikes/overlay-shortcut.
+Exec=SPIKE_DIR/node_modules/.bin/electron SPIKE_DIR
+Icon=utilities-terminal
+Terminal=false
