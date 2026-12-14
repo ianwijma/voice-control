@@ -3,6 +3,11 @@
 Plan only. Binding inputs: `docs/decisions.md` (rows 1-23), `docs/wireframes/`, `docs/designs/01-glass/`.
 Reuse source: `/home/ian/.t3/projects/personal-voice-assistance` at `origin/main`.
 
+## Status board
+
+Board: https://artifact.wijma.cloud/page/94nh2ohd (site id `94nh2ohd`, files in `docs/build-board/`).
+Status lives on the board, not in this plan. How to change it: `docs/build-board/README.md`.
+
 ## 1. Framework and the spike gate
 
 - **Electron** (row 20): runs the TS/Node speech packages directly in the main process.
