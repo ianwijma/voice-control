@@ -1,5 +1,5 @@
 // Page: Text-to-speech.
-import type { TtsProviderId } from '../../shared/contracts'
+import { DEFAULT_SETTINGS, type TtsProviderId } from '../../shared/contracts'
 import { createColour, TTS_PRESETS } from './colour'
 import { el, label, note } from './dom'
 import { keysSection, onKeys } from './keys'
@@ -135,7 +135,7 @@ export function buildTtsPage(): HTMLElement {
     }, 'debounced')
   })
 
-  const recorder = createRecorder('Text-to-speech shortcut', (accel) =>
+  const recorder = createRecorder('Text-to-speech shortcut', DEFAULT_SETTINGS.tts.shortcut, (accel) =>
     update((s) => {
       s.tts.shortcut = accel
     }),
@@ -158,7 +158,7 @@ export function buildTtsPage(): HTMLElement {
     el('h3', { text: 'Text-to-speech' }),
     label('Voice'),
     picker.root,
-    ...keysSection('tts-keys', ['cartesia', 'elevenlabs'], 'Local voices and macOS voice need no key.'),
+    ...keysSection('tts-keys', ['cartesia', 'elevenlabs'], 'Piper / Kokoro and macOS voice need no key.'),
     label('Speed'),
     el('div', { class: 'range' }, speed, speedOut),
     note('0.5x to 2.0x'),
@@ -167,12 +167,12 @@ export function buildTtsPage(): HTMLElement {
     el(
       'p',
       { class: 'note' },
-      'Click Record, then press the key combination. Works in any app.',
+      'Click Record, then press the key combination (with Ctrl, Alt or Super). Works in any app.',
       el('br'),
       'While speaking: shortcut again = pause / resume. Esc = stop.',
     ),
     label('Overlay colour'),
     colour.root,
-    note('Accent of the text-to-speech pill.'),
+    note('Accent of the text-to-speech pill. Changes the pill live.'),
   )
 }

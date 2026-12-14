@@ -38,19 +38,20 @@ const NAMED: Record<string, string> = {
   BracketLeft: '[',
   BracketRight: ']',
   Backquote: '`',
-  NumpadAdd: 'numadd',
-  NumpadSubtract: 'numsub',
-  NumpadMultiply: 'nummult',
-  NumpadDivide: 'numdiv',
-  NumpadDecimal: 'numdec',
 }
 
-/** Electron key name for a KeyboardEvent, or null for a pure modifier / unknown key. */
+/** Numpad keys (except Enter) have no name the GNOME shortcut converter accepts. */
+const isNumpad = (e: KeyboardEvent): boolean => e.code.startsWith('Numpad') && e.code !== 'NumpadEnter'
+
+/**
+ * Electron key name for a KeyboardEvent, or null for a pure modifier / unknown key.
+ * Letters and digits follow the user's layout (`key`), so AZERTY Ctrl+Alt+A records A;
+ * `code` is only the fallback for layouts whose letters are not ASCII (Cyrillic, ...).
+ */
 function keyName(e: KeyboardEvent): string | null {
   const c = e.code
-  if (/^Key[A-Z]$/.test(c)) return c.slice(3)
-  if (/^Digit\d$/.test(c)) return c.slice(5)
-  if (/^Numpad\d$/.test(c)) return `num${c.slice(6)}`
+  if (/^Key[A-Z]$/.test(c)) return /^[a-zA-Z]$/.test(e.key) ? e.key.toUpperCase() : c.slice(3)
+  if (/^Digit\d$/.test(c)) return /^\d$/.test(e.key) ? e.key : c.slice(5)
   if (/^F\d{1,2}$/.test(c)) return c
   return NAMED[c] ?? null
 }
@@ -60,10 +61,12 @@ export function acceleratorFrom(e: KeyboardEvent): { accel: Accelerator | null; 
   const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(
     (m): m is string => typeof m === 'string',
   )
+  if (isNumpad(e)) return { accel: null, hint: 'Numpad keys are not supported. Use another key.' }
   const key = keyName(e)
   if (key === null) return { accel: null, hint: mods.length > 0 ? `${mods.join('+')}+...` : '' }
   const isFn = /^F\d{1,2}$/.test(key)
-  if (mods.length === 0 && !isFn) return { accel: null, hint: 'Add Ctrl, Alt, Shift or Super' }
+  if (mods.length === 0 && !isFn) return { accel: null, hint: 'Add Ctrl, Alt or Super' }
+  if (mods.length > 0 && !e.ctrlKey && !e.altKey && !e.metaKey) return { accel: null, hint: 'Shift alone is not enough: add Ctrl, Alt or Super' }
   return { accel: [...mods, key].join('+'), hint: '' }
 }
 
@@ -85,10 +88,15 @@ export function stopAllRecorders(): void {
 window.addEventListener('blur', stopAllRecorders)
 window.addEventListener('pagehide', stopAllRecorders)
 
-export function createRecorder(label: string, onChange: (accel: Accelerator) => void): Recorder {
+/** `defaultAccel`: what "Reset" puts back (the shortcut must never be empty). */
+export function createRecorder(
+  label: string,
+  defaultAccel: Accelerator,
+  onChange: (accel: Accelerator) => void,
+): Recorder {
   const display = el('div', { class: 'field keyfield', role: 'textbox', 'aria-readonly': 'true', 'aria-label': label })
   const recBtn = el('button', { class: 'btn rec-btn', type: 'button', text: 'Record' })
-  const clrBtn = el('button', { class: 'btn clr-btn', type: 'button', text: 'Clear' })
+  const clrBtn = el('button', { class: 'btn clr-btn', type: 'button', text: 'Reset' })
   const root = el('div', { class: 'row rec' }, display, recBtn, clrBtn)
 
   let value = ''
@@ -151,9 +159,9 @@ export function createRecorder(label: string, onChange: (accel: Accelerator) => 
   recBtn.addEventListener('click', () => (recording ? stop() : start()))
   clrBtn.addEventListener('click', () => {
     stop()
-    value = ''
+    value = defaultAccel
     paint()
-    onChange('')
+    onChange(defaultAccel)
   })
   paint()
 

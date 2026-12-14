@@ -105,17 +105,23 @@ function cliRow(cli: AiCli): HTMLElement {
     chip.textContent = d === null ? 'Not checked' : d ? 'Detected' : 'Not found'
   }
 
+  let checkId = 0
   async function detect(): Promise<void> {
-    await flush()
+    const id = ++checkId
     chip.className = 'chip busy'
     chip.textContent = 'Checking...'
     recheck.disabled = true
+    await flush()
+    if (id !== checkId) return
+    let result: boolean | null
     try {
-      detected[cli] = await window.vc.invoke('ai:detect', { cli, configDir: settings().ai.configDir[cli] })
+      result = await window.vc.invoke('ai:detect', { cli, configDir: settings().ai.configDir[cli] })
     } catch (e) {
       console.error('ai:detect failed', errMsg(e))
-      detected[cli] = null
+      result = null
     }
+    if (id !== checkId) return // a newer check is running; ignore this stale answer
+    detected[cli] = result
     recheck.disabled = false
     paintChip()
     for (const w of watchers) w()

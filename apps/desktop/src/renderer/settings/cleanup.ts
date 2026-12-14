@@ -94,7 +94,7 @@ export function buildCleanupPage(): HTMLElement {
     toggleRow('Fix backtracking / self-corrections', backtrack.root, true),
     label('Custom system prompt'),
     prompt,
-    el('p', { class: 'note', text: 'Added to the built-in rules. Leave empty to use only the built-in rules.' }),
+    el('p', { class: 'note', text: 'Added to the built-in rules above. Leave empty to use only the built-in rules.' }),
     label('Test'),
     el(
       'div',

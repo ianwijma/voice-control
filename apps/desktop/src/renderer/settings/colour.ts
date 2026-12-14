@@ -38,7 +38,22 @@ export function createColour(label: string, presets: Preset[], onChange: (accent
     else onChange(select.value)
   })
   pickBtn.addEventListener('click', () => native.click())
-  native.addEventListener('input', () => onChange(native.value))
+  // Dragging: the swatch follows at once, the pill (it reads saved settings) follows with
+  // at most one save per 150 ms. Releasing the picker saves the final colour right away.
+  let pending: number | undefined
+  native.addEventListener('input', () => {
+    swatch.style.setProperty('--c', native.value)
+    if (pending !== undefined) return
+    pending = window.setTimeout(() => {
+      pending = undefined
+      onChange(native.value)
+    }, 150)
+  })
+  native.addEventListener('change', () => {
+    window.clearTimeout(pending)
+    pending = undefined
+    onChange(native.value)
+  })
 
   return {
     root,

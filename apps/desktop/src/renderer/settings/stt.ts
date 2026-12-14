@@ -1,5 +1,5 @@
 // Page: Speech-to-text.
-import type { InsertMode, SttMode, SttProviderId } from '../../shared/contracts'
+import { DEFAULT_SETTINGS, type InsertMode, type SttMode, type SttProviderId } from '../../shared/contracts'
 import { createColour, STT_PRESETS } from './colour'
 import { el, label, note, radioGroup } from './dom'
 import { keysSection, onKeys } from './keys'
@@ -46,7 +46,7 @@ function sttPickerConfig(): PickerConfig {
 export function buildSttPage(): HTMLElement {
   const picker = createPicker(sttPickerConfig(), false)
 
-  const recorder = createRecorder('Speech-to-text shortcut', (accel) =>
+  const recorder = createRecorder('Speech-to-text shortcut', DEFAULT_SETTINGS.stt.shortcut, (accel) =>
     update((s) => {
       s.stt.shortcut = accel
     }),
@@ -55,7 +55,7 @@ export function buildSttPage(): HTMLElement {
     'stt-mode',
     [
       { value: 'toggle', label: 'Press to toggle (default)' },
-      { value: 'hold', label: 'Hold to talk' },
+      { value: 'hold', label: 'Hold to talk', disabled: true, hint: 'coming later' },
     ],
     (v) =>
       update((s) => {
@@ -92,10 +92,10 @@ export function buildSttPage(): HTMLElement {
     el('h3', { text: 'Speech-to-text' }),
     label('Speech recognition'),
     picker.root,
-    ...keysSection('stt-keys', ['deepgram'], 'Local models need no key.'),
+    ...keysSection('stt-keys', ['deepgram'], 'Parakeet v2 (local) needs no key.'),
     label('Global shortcut'),
     recorder.root,
-    note('Click Record, then press the key combination. Works in any app.'),
+    note('Click Record, then press the key combination (with Ctrl, Alt or Super). Works in any app.'),
     label('Dictation mode'),
     mode.root,
     note('Toggle: press once to start, again to stop. Hold: speak while the keys are down.'),
@@ -104,6 +104,6 @@ export function buildSttPage(): HTMLElement {
     note('Paste puts the finished text into the focused app in one go.'),
     label('Overlay colour'),
     colour.root,
-    note('Accent of the speech-to-text pill.'),
+    note('Accent of the speech-to-text pill. Changes the pill live.'),
   )
 }

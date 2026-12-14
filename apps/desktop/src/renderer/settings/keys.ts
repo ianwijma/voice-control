@@ -10,14 +10,16 @@ export const KEY_NAMES: Record<KeyProvider, string> = {
 
 let status: KeyStatus = { deepgram: false, cartesia: false, elevenlabs: false }
 let loaded = false
+let failed = false
 const subs = new Set<() => void>()
 
 export function keyStatus(): KeyStatus {
   return status
 }
 
+/** True once the status was read successfully (a failed read counts as unknown, not as "no key"). */
 export function keysLoaded(): boolean {
-  return loaded
+  return loaded && !failed
 }
 
 export function isKeyProvider(id: string): id is KeyProvider {
@@ -31,6 +33,7 @@ export function onKeys(fn: () => void): void {
 function publish(next: KeyStatus): void {
   status = next
   loaded = true
+  failed = false
   for (const fn of subs) fn()
 }
 
@@ -39,7 +42,9 @@ export async function loadKeys(): Promise<void> {
     publish(await window.vc.invoke('keys:status'))
   } catch (e) {
     console.error('keys:status failed', e)
-    publish(status)
+    loaded = true
+    failed = true
+    for (const fn of subs) fn()
   }
 }
 
@@ -48,8 +53,8 @@ export function keyChip(provider: KeyProvider): HTMLElement {
   const chip = el('span')
   const paint = (): void => {
     const ok = status[provider]
-    chip.className = ok ? 'chip ok' : 'chip bad'
-    chip.textContent = `${KEY_NAMES[provider]}: ${ok ? 'key set' : 'no key yet'}`
+    chip.className = failed ? 'chip busy' : ok ? 'chip ok' : 'chip bad'
+    chip.textContent = `${KEY_NAMES[provider]}: ${failed ? 'unknown (could not read)' : ok ? 'key set' : 'no key yet'}`
   }
   onKeys(paint)
   paint()
@@ -70,8 +75,12 @@ function keyRow(provider: KeyProvider): HTMLElement {
 
   const paint = (): void => {
     const stored = status[provider]
-    input.placeholder = stored ? '•••••••••••• (stored; paste a new key to replace)' : 'Paste API key'
-    remove.hidden = !stored
+    input.placeholder = failed
+      ? 'Could not read key status; paste a key to set it'
+      : stored
+        ? '•••••••••••• (stored; paste a new key to replace)'
+        : 'Paste API key'
+    remove.hidden = !stored && !failed
   }
   const busy = (b: boolean): void => {
     save.disabled = b || input.value.trim() === ''

@@ -56,6 +56,8 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
   let status: 'loading' | 'ready' | 'error' = 'loading'
   let error = ''
   let requestId = 0
+  let lastSig = ''
+  let scrollToCurrent = false
 
   const badge = el('span', { class: 'badge' })
   const grow = el('span', { class: 'grow' })
@@ -119,6 +121,7 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
           rail = id
           query = ''
           search.value = ''
+          rows = [] // the old provider's rows must not stay clickable while the new ones load
           void reload(false)
         })
         return b
@@ -138,6 +141,7 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
       {
         class: `item${cur ? ' cur' : ''}${why ? ' dim' : ''}`,
         role: 'option',
+        'data-key': `${row.provider}|${row.id}`,
         tabindex: 0,
         'aria-selected': String(cur),
       },
@@ -191,7 +195,18 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
     if (shown.length > 0) kids.push(...shown.map(rowEl))
     else if (rows.length === 0) kids.push(el('div', { class: 'empty soft' }, el('b', { text: cfg.emptyText(rail) })))
     else kids.push(el('div', { class: 'hint', text: `Nothing matches "${query}".` }))
+    // Keep keyboard focus on the same row across the rebuild (e.g. after choosing with Enter).
+    const focused = document.activeElement
+    const focusKey = focused instanceof HTMLElement && body.contains(focused) ? focused.dataset['key'] : undefined
     body.replaceChildren(...kids.filter((k): k is HTMLElement => k !== null))
+    if (focusKey !== undefined) {
+      const again = [...body.querySelectorAll<HTMLElement>('.item')].find((i) => i.dataset['key'] === focusKey)
+      again?.focus({ preventScroll: true })
+    }
+    if (scrollToCurrent && rows.length > 0) {
+      scrollToCurrent = false
+      body.querySelector('.item.cur')?.scrollIntoView({ block: 'nearest' })
+    }
   }
 
   function renderSide(): void {
@@ -200,7 +215,12 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
     side.replaceChildren(...(content ? [content] : []))
   }
 
+  function sigOf(s: Settings): string {
+    return JSON.stringify([cfg.currentProvider(s), cfg.trigger(s), rows.map((r) => cfg.isCurrent(s, r))])
+  }
+
   function render(): void {
+    lastSig = sigOf(settings())
     renderTrigger()
     renderRail()
     renderList()
@@ -218,6 +238,7 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
       if (id !== requestId) return
       rows = next
       status = 'ready'
+      scrollToCurrent = true
     } catch (e) {
       if (id !== requestId) return
       rows = []
@@ -256,10 +277,13 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
       lastCurrent = cur
       if (rail !== cur) {
         rail = cur
+        rows = []
         void reload(false)
         return
       }
     }
+    // Unrelated settings changes (shortcut, colour, ...) must not rebuild the list.
+    if (sigOf(s) === lastSig) return
     render()
   })
   void reload(false)

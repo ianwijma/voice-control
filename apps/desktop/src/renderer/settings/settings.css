@@ -1,6 +1,8 @@
 /* Lane B: settings window, ported from docs/designs/01-glass/glass.css (settings part).
    The window body is the page: no fake desktop or title bar. Loaded after ui/glass.css. */
-:root {
+/* Built CSS loads this file before ui/glass.css: the extra specificity keeps these tokens and
+   the page background from being reset by glass.css (transparent html/body, --edge). */
+html:root {
   --ui: #5ea8ff; /* fixed accent of the settings chrome */
   --ok: #56d79a;
   --bad: #ff6b6b;
@@ -18,14 +20,15 @@ body {
   margin: 0;
   overflow: hidden;
 }
-body {
+html body {
   color: var(--ink);
   font: 14px/1.4 var(--font);
+  /* The design's glow (docs/designs/01-glass .desk): the translucent panels sit on it. */
   background:
-    radial-gradient(60% 70% at 10% 0%, rgba(59, 91, 219, 0.28) 0%, transparent 60%),
-    radial-gradient(50% 60% at 100% 0%, rgba(194, 65, 122, 0.18) 0%, transparent 62%),
-    radial-gradient(70% 70% at 80% 110%, rgba(31, 167, 160, 0.2) 0%, transparent 60%),
-    #12151d;
+    radial-gradient(60% 90% at 12% 20%, #3b5bdb 0%, transparent 60%),
+    radial-gradient(50% 80% at 88% 15%, #c2417a 0%, transparent 62%),
+    radial-gradient(70% 90% at 70% 110%, #1fa7a0 0%, transparent 60%),
+    #131a33;
 }
 #root,
 .app {
@@ -71,14 +74,30 @@ textarea:focus-visible,
 /* ---------- layout ---------- */
 .app {
   display: flex;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012));
+  gap: 12px;
+  padding: 12px;
+}
+/* Glass panels (design .win): translucent fill over the glow, blur, light edge. */
+.side,
+.main {
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015)),
+    rgba(20, 23, 30, 0.62);
+  -webkit-backdrop-filter: blur(30px) saturate(1.6);
+  backdrop-filter: blur(30px) saturate(1.6);
+  border: 1px solid var(--edge);
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.35),
+    0 1px 0 rgba(255, 255, 255, 0.2) inset;
 }
 .side {
   width: 196px;
   flex: none;
   padding: 14px 10px;
-  border-right: 1px solid var(--edge-soft);
-  background: rgba(0, 0, 0, 0.14);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.01)),
+    rgba(10, 12, 18, 0.5);
 }
 .nav {
   position: relative;
