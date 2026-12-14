@@ -23,6 +23,7 @@
     "@pva/tts-cartesia": "workspace:*",
     "@pva/tts-elevenlabs": "workspace:*",
     "effect": "catalog:",
+    "uiohook-napi": "^1.5.5",
     "ws": "catalog:",
     "zod": "catalog:"
   },

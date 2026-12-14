@@ -20,11 +20,14 @@ import {
   type WindowId,
 } from '../shared/contracts'
 import { emitCommand } from './commands'
+import type { HoldShortcut } from './platform/hold'
 import { startTurnTyper, type TurnTyper } from './platform/turn-typer'
 import type { Services } from './services'
 
 export interface OrchestratorDeps {
   services: Services
+  /** Hold-to-talk key-down/key-up backend. Absent: hold mode falls back to toggle. */
+  hold?: HoldShortcut
   windows: Record<WindowId, BrowserWindow>
   send<C extends keyof MainToRenderer>(win: WindowId, channel: C, payload: MainToRenderer[C]): void
   showOverlay(id: 'stt-overlay' | 'tts-overlay'): void
@@ -51,6 +54,7 @@ const TTS_ERROR_HIDE_MS = 2000
 const DONE_HIDE_MS = 800
 const MIC_STOP_WAIT_MS = 3000
 const CLEANUP_TIMEOUT_MS = 20_000
+const HOLD_BIND_WAIT_MS = 3000
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -67,7 +71,7 @@ type SttPhase = 'idle' | 'starting' | 'listening' | 'processing'
 type TtsPhase = 'idle' | 'starting' | 'speaking' | 'paused'
 
 export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
-  const { services, windows, send, showOverlay, log } = deps
+  const { services, windows, send, showOverlay, log, hold } = deps
   const { platform, settings: store } = services
 
   const hide = (id: 'stt-overlay' | 'tts-overlay'): void => {
@@ -89,6 +93,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   let finishingTyper: TurnTyper | null = null
   let sttRun = 0
   let typerCleanupFailure: string | null = null
+  // Hold mode: the key came up while the session was still starting. Finish as soon as it listens.
+  let stopWhenListening = false
 
   const setSttPhase = (p: SttPhase): void => {
     sttPhase = p
@@ -115,6 +121,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     void typer?.cancel()
     typer = null
     micStopped = null
+    stopWhenListening = false
     setSttPhase('idle')
     showOverlay('stt-overlay')
     sttSend({ state: 'error', message })
@@ -122,6 +129,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   }
 
   async function sttStart(): Promise<void> {
+    stopWhenListening = false
     setSttPhase('starting')
     if (sttHideTimer) {
       clearTimeout(sttHideTimer)
@@ -182,6 +190,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     showOverlay('stt-overlay')
     setSttPhase('listening')
     sttSend({ state: 'listening' })
+    if (stopWhenListening) {
+      stopWhenListening = false
+      void sttFinish()
+    }
   }
 
   function cleanupOpts(s: Settings): Omit<CleanupOptions, 'signal'> {
@@ -524,23 +536,96 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
   const registered: Partial<Record<'toggle-stt' | 'toggle-tts', string>> = {}
 
+  async function unregisterToggleNow(id: 'toggle-stt' | 'toggle-tts'): Promise<void> {
+    if (registered[id] === undefined) return
+    await platform.unregisterShortcut(id).catch((e: unknown) => log(`unregister ${id} failed: ${errMsg(e)}`))
+    delete registered[id]
+  }
+
+  /** Must run inside shortcutChain. */
+  async function registerToggleNow(id: 'toggle-stt' | 'toggle-tts', accel: string): Promise<void> {
+    await unregisterToggleNow(id)
+    if (accel === '' || disposed) return
+    try {
+      await platform.registerShortcut(id, accel, () => emitCommand(id))
+      registered[id] = accel
+      log(`shortcut registered ${id} ${accel}`)
+    } catch (e) {
+      log(`shortcut register failed ${id} ${accel}: ${errMsg(e)}`)
+    }
+  }
+
   function registerToggle(id: 'toggle-stt' | 'toggle-tts', accel: string): void {
     if (disposed) return
     shortcutChain = shortcutChain.then(async () => {
       if (disposed) return
-      const slot: ShortcutId = id
-      if (registered[id] !== undefined) {
-        await platform.unregisterShortcut(slot).catch((e: unknown) => log(`unregister ${id} failed: ${errMsg(e)}`))
-        delete registered[id]
+      await registerToggleNow(id, accel)
+    })
+  }
+
+  // Hold-to-talk: key down starts dictation, key up finishes it.
+  let holdRegistered: string | undefined
+  let holdToken = 0
+
+  function holdDown(): void {
+    if (sttPhase === 'idle') void sttStart()
+    else log(`hold down ignored (${sttPhase})`)
+  }
+
+  function holdUp(): void {
+    if (sttPhase === 'listening') void sttFinish()
+    else if (sttPhase === 'starting') stopWhenListening = true
+  }
+
+  const useHold = (s: Settings): boolean => hold !== undefined && s.stt.mode === 'hold' && s.stt.shortcut !== ''
+
+  /** The STT binding is as wanted: hold route when hold mode is on and works, else the toggle shortcut. */
+  // Hold binding failed/declined/lost for this shortcut: the toggle fallback counts as bound until
+  // the mode or shortcut changes (registerStt clears it) or the app restarts.
+  let holdFailedFor: string | undefined
+  const sttBound = (s: Settings): boolean => {
+    if (useHold(s)) return holdFailedFor === s.stt.shortcut || holdRegistered === s.stt.shortcut
+    return registered['toggle-stt'] === (s.stt.shortcut === '' ? undefined : s.stt.shortcut)
+  }
+
+  function registerStt(s: Settings): void {
+    if (disposed) return
+    const accel = s.stt.shortcut
+    shortcutChain = shortcutChain.then(async () => {
+      if (disposed) return
+      if (hold && useHold(s)) {
+        await unregisterToggleNow('toggle-stt')
+        if (disposed) return
+        // Counted as bound while pending, so a settings save does not re-ask GNOME consent.
+        holdRegistered = accel
+        holdFailedFor = undefined
+        const token = ++holdToken
+        const fallBack = (reason: string): void => {
+          if (token !== holdToken || disposed) return // superseded by a newer registration
+          holdRegistered = undefined
+          holdFailedFor = accel
+          log(`${reason}; falling back to toggle`)
+          shortcutChain = shortcutChain.then(async () => {
+            if (disposed || token !== holdToken) return // a newer step ran meanwhile
+            await hold.unregister().catch((e: unknown) => log(`hold unregister failed: ${errMsg(e)}`))
+            await registerToggleNow('toggle-stt', accel)
+          })
+        }
+        const attempt = hold.register(accel, holdDown, holdUp, () => fallBack('hold binding lost')).then(
+          () => log(`hold shortcut registered ${accel}`),
+          (e: unknown) => fallBack(`hold register failed: ${errMsg(e)}`),
+        )
+        // A GNOME consent dialog can keep the bind open for minutes: do not block the chain on it.
+        await Promise.race([attempt, sleep(HOLD_BIND_WAIT_MS)])
+        return
       }
-      if (accel === '' || disposed) return
-      try {
-        await platform.registerShortcut(slot, accel, () => emitCommand(id))
-        registered[id] = accel
-        log(`shortcut registered ${id} ${accel}`)
-      } catch (e) {
-        log(`shortcut register failed ${id} ${accel}: ${errMsg(e)}`)
+      holdToken++
+      holdFailedFor = undefined
+      if (holdRegistered !== undefined) {
+        holdRegistered = undefined
+        await hold?.unregister().catch((e: unknown) => log(`hold unregister failed: ${errMsg(e)}`))
       }
+      await registerToggleNow('toggle-stt', accel)
     })
   }
 
@@ -561,7 +646,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       try {
         const s = await store.get()
         lastSettings = s
-        registerToggle('toggle-stt', s.stt.shortcut)
+        registerStt(s)
         registerToggle('toggle-tts', s.tts.shortcut)
         await shortcutChain
       } catch (e) {
@@ -636,8 +721,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       // Register when the shortcut changed, or when it is not bound yet: start() could not read the
       // settings, or an earlier registration failed. Every save is a retry.
       const want = (accel: string): string | undefined => (accel === '' ? undefined : accel)
-      if (changed.includes('stt.shortcut') || registered['toggle-stt'] !== want(saved.stt.shortcut)) {
-        registerToggle('toggle-stt', saved.stt.shortcut)
+      if (changed.includes('stt.shortcut') || changed.includes('stt.mode') || !sttBound(saved)) {
+        registerStt(saved)
       }
       if (changed.includes('tts.shortcut') || registered['toggle-tts'] !== want(saved.tts.shortcut)) {
         registerToggle('toggle-tts', saved.tts.shortcut)
@@ -666,6 +751,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           await platform.unregisterShortcut(id).catch((e: unknown) => log(`unregister ${id} failed: ${errMsg(e)}`))
           delete registered[id]
         }
+        holdRegistered = undefined
+        await hold?.dispose().catch((e: unknown) => log(`hold dispose failed: ${errMsg(e)}`))
       })
       await Promise.all([shortcutChain, escChain, ...typerEnds])
     },

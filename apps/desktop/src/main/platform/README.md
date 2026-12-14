@@ -41,6 +41,27 @@ Grant Accessibility permission to Terminal and Electron first.
 2. `step=read delay=5` with text selected in TextEdit: `SELECTION "<text>"`; clipboard unchanged afterwards.
 3. `step=paste` / `step=type` into TextEdit and Terminal: text appears, `PASTED ok` / `TYPED ok`.
 
+## Hold to talk (V6)
+
+`settings.stt.mode === 'hold'`: dictation starts on key down, stops on key up. Code: `hold.ts` (interface + picker), `hold-portal.ts`, `hold-uiohook.ts`.
+
+| Session | Key down | Key up |
+| --- | --- | --- |
+| Wayland | portal GlobalShortcuts `Activated` | portal `Deactivated` |
+| X11 + macOS | Electron `globalShortcut` (consumes the key) | `uiohook-napi` keyup (listen only) |
+
+Wayland needs `~/.local/share/applications/com.voicecontrol.VoiceControl.desktop` (copy from `apps/desktop/resources`, valid `Exec`); without it the portal answers "App info not found" and the app falls back to toggle. GNOME shows a one-time "Add Keyboard Shortcuts" consent dialog per app id + shortcut id (a new accelerator = a new id = asks again). Env overrides, tests only: `VC_PORTAL_APP_ID`, `VC_HOLD_SHORTCUT_ID`.
+
+Manual check: X11 and macOS (unverified; mac needs Accessibility permission for the app)
+
+1. Set dictation mode to Hold to talk, shortcut Ctrl+Shift+A. Focus gedit / TextEdit.
+2. Hold Ctrl+Shift+A, speak, release. Pass: the text appears after release; the key is not typed into the editor.
+3. Tap the shortcut quickly. Pass: no stuck listening.
+4. macOS first run: the Accessibility prompt appears; without the grant, hold falls back to toggle with a log line. If uiohook starts but sees no keys (no grant), listening never stops: note it.
+5. Non-QWERTY layout (AZERTY/Dvorak): uiohook key codes are physical positions, so the main key's release may not match; releasing a modifier still ends the hold. Pass: releasing all keys stops listening.
+
+Known gaps: uiohook does not see keys on GNOME Wayland (XWayland only gets input for X11 windows; tested), so the Wayland route is the portal only. No max hold time.
+
 ## Known limits
 
 - Clipboard restore is text only; images and rich formats are lost (also in type as you go, which holds the clipboard for the whole dictation).

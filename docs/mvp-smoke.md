@@ -44,3 +44,11 @@ Setup: `pnpm start`, open Settings, save Deepgram and Cartesia keys. The default
    - Pass: you hear that voice, natural, with pause/resume and Esc working. Repeat at speed 0.8 and at 1.2.
    - ElevenLabs accepts only speed 0.7-1.2: at 1.5 you should hear the same pace as 1.2, not an error.
    - Automated (2026-12-14, `VC_TTS_PROVIDER=elevenlabs pnpm task read-aloud`): audio, progress to 1, pause/resume/stop pass at 0.8, 1 and 1.2. Not proven: how it sounds.
+11. Hold to talk (GNOME Wayland)
+   - Once: copy `apps/desktop/resources/com.voicecontrol.VoiceControl.desktop` to `~/.local/share/applications/` (see `apps/desktop/README.md`).
+   - In Settings pick "Hold to talk". GNOME shows "Add Keyboard Shortcuts": click Add. Changing the dictation shortcut later asks again.
+   - Focus a text field, hold the dictation shortcut, speak, release.
+   - Pass: listening starts on press and stops on release (not before), the cleaned text appears; the shortcut keys are not typed into the field; a quick tap returns to idle with nothing pasted.
+   - Also: switch back to "Press to toggle": the shortcut toggles again.
+   - Automated (2026-12-14, injected keys through Mutter into a test window, `fixtures/hello.wav` as mic, existing portal grant of the S1 app id): hold 8 s -> cleaned text pasted 1.8 s after release, clipboard restored; tap -> idle, nothing pasted. Not proven: a physical key press, the consent dialog click, the real app id.
+12. Hold to talk on X11 and macOS (unverified, decision 24): run the manual checks in `apps/desktop/src/main/platform/README.md` ("Hold to talk").
