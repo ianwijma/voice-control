@@ -22,6 +22,7 @@ import {
   type PickFolderRequest,
   type KeySetRequest,
   type MainToRenderer,
+  type ModelRequest,
   type Pcm,
   type RendererToMain,
   type Settings,
@@ -287,7 +288,12 @@ function main(): void {
     }
 
     // Services built once, held for P3 wiring.
-    services = createServices()
+    services = createServices({
+      onModelProgress: (p) => {
+        const win = windows.settings
+        if (win && !win.isDestroyed()) win.webContents.send(IPC.modelsProgress, p)
+      },
+    })
     const svc = services
     // Dev tasks run beside the real app: do not touch its global shortcut bindings.
     // A failing or hanging init must not block the windows or queued commands.
@@ -355,6 +361,18 @@ function main(): void {
       // The hold binding is released too while the shortcut recorder is open.
       void hold?.pause(paused).catch((err: unknown) => log(`hold.pause failed: ${String(err)}`))
       return svc.platform.pauseShortcuts(paused)
+    })
+    ipcMain.handle(IPC.modelsDownload, async (_e, r: ModelRequest) => {
+      try {
+        await svc.downloads.start(r.kind, r.id)
+        return { ok: svc.downloads.status(r.kind, r.id) === 'installed' }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    })
+    ipcMain.handle(IPC.modelsCancel, (_e, r: ModelRequest) => {
+      svc.downloads.cancel(r.kind, r.id)
+      return { ok: true }
     })
     // P3 orchestration. Main is the only command-bus subscriber; in dev-task
     // mode the task is, so orchestrator and its IPC listeners are skipped there.

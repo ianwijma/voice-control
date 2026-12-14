@@ -168,12 +168,40 @@ export interface CatalogItem {
   needsKey?: boolean
   /** Local models only: true when the model files are on disk. */
   downloaded?: boolean
+  /** Local models only: the download archive (models sharing one archive, e.g. Kokoro voices, share the value). */
+  archive?: string
+  /** Local models only: download size in MB. */
+  sizeMb?: number
   /**
    * 'ai-model' items only: reasoning levels this model supports, lowest first
    * (REASONING_ORDER). Includes 'none' only if the model can turn reasoning off.
    * The default for a model is its first entry (row 15).
    */
   reasoningLevels?: ReasoningLevel[]
+}
+
+/* ------------------------------------------------------------ local models */
+
+export type ModelKind = 'stt' | 'tts'
+export type ModelStatus = 'installed' | 'absent' | { downloading: true; pct: number }
+
+export interface ModelRequest {
+  kind: ModelKind
+  id: string
+}
+
+/** Progress of one local model download (main -> settings windows). */
+export interface ModelProgress {
+  kind: ModelKind
+  id: string
+  /** Download archive; every row of the picker with this archive updates. */
+  archive: string
+  phase: 'download' | 'unpack'
+  /** 0-100. */
+  pct: number
+  /** 'installed' and 'absent' (cancelled) and 'error' end the download. */
+  state: 'downloading' | 'installed' | 'absent' | 'error'
+  error?: string
 }
 
 export type CatalogKind = 'stt-model' | 'tts-model' | 'tts-voice' | 'ai-model'
@@ -239,8 +267,11 @@ export interface Platform {
 }
 
 export interface SttOptions {
+  /** Unused (pass '') for provider 'sherpa'. */
   apiKey: string
   model: string
+  /** Default 'deepgram'. 'sherpa' = local Parakeet; `model` is the preset id. */
+  provider?: SttProviderId
 }
 
 /** One dictation. */
@@ -285,10 +316,11 @@ export interface CleanupEngine {
 }
 
 export interface TtsOptions {
-  /** Omit = 'cartesia'. */
-  provider?: TtsProviderId
+  /** Unused (pass '') for provider 'sherpa'. */
   apiKey: string
   model: string
+  /** Default 'cartesia'. 'sherpa' = local Piper/Kokoro; `voice` is the preset id. */
+  provider?: TtsProviderId
   voice: string
   speed: number
   /** Abort = same as cancel() for this utterance; iteration ends with an AbortError. */
@@ -343,13 +375,16 @@ export const IPC = {
   keysSet: 'keys:set',
   keysStatus: 'keys:status',
   keysWeak: 'keys:weak',
-  settingsChanged: 'settings:changed',
+  modelsProgress: 'models:progress',
+  settingsChanged:'settings:changed',
   sttMic: 'stt:mic',
   ttsPlayback: 'tts:playback',
   aiDetect: 'ai:detect',
   cleanupTest: 'cleanup:test',
   dialogPickFolder: 'dialog:pick-folder',
   shortcutsPause: 'shortcuts:pause',
+  modelsDownload: 'models:download',
+  modelsCancel: 'models:cancel',
 } as const
 
 /** Settings "Detected" chip / "Re-check" (row 18). Main calls engines[cli].detect(configDir). */
@@ -418,6 +453,8 @@ export interface MainToRenderer {
   'tts:control': TtsControl
   /** Broadcast to every window after a successful settings:set. */
   'settings:changed': Settings
+  /** Local model download progress, to settings windows. */
+  'models:progress': ModelProgress
 }
 
 /** renderer -> main fire-and-forget (ipcRenderer.send / ipcMain.on). */
@@ -444,6 +481,9 @@ export interface InvokeChannels {
   'dialog:pick-folder': { req: PickFolderRequest; res: string | null }
   /** Shortcut recorder start (true) / end (false). Main calls platform.pauseShortcuts. */
   'shortcuts:pause': { req: boolean; res: void }
+  /** Start a local model download; resolves when it ends (ok false = failed or cancelled). */
+  'models:download': { req: ModelRequest; res: { ok: boolean; error?: string } }
+  'models:cancel': { req: ModelRequest; res: { ok: boolean } }
 }
 
 /** What preload exposes as `window.vc`. Renderer code uses only this. */
@@ -485,7 +525,7 @@ export const WINDOW_SCOPES: Record<WindowId, WindowScope> = {
     invoke: ['settings:get'],
   },
   settings: {
-    on: ['settings:changed'],
+    on: ['settings:changed', 'models:progress'],
     send: [],
     invoke: [
       'settings:get',
@@ -498,6 +538,8 @@ export const WINDOW_SCOPES: Record<WindowId, WindowScope> = {
       'cleanup:test',
       'dialog:pick-folder',
       'shortcuts:pause',
+      'models:download',
+      'models:cancel',
     ],
   },
 }
