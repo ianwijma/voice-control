@@ -8,7 +8,9 @@ import { createSttService } from './stt'
 import { createTtsService } from './tts'
 
 export function createServices() {
-  const settings = createSettingsStore()
+  // VC_SETTINGS_DIR: dev/test override of the settings dir (default: Electron userData).
+  const settingsDir = process.env['VC_SETTINGS_DIR']
+  const settings = createSettingsStore(settingsDir ? { dir: settingsDir } : {})
   const engines = { claude: createClaudeCleanup(), codex: createCodexCleanup() }
   return {
     platform: createPlatform(),
