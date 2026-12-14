@@ -57,6 +57,21 @@ Run one lane's check without the full app flow (always builds first; runs beside
 - Third-party deps (`effect`, `ws`, `zod`, ...) stay external and resolve from `apps/desktop/node_modules`.
 - Check: `pnpm task bundle-check`; `out/main` must not contain `from "@pva/`.
 
+## Local speech (sherpa-onnx, offline)
+
+Provider `sherpa` in Settings: Parakeet v2 for dictation, Piper and Kokoro voices for read-aloud. No key, no network once the model is downloaded.
+
+- Models: `<userData>/models/stt` and `<userData>/models/tts` (downloaded from Settings). Never in the repo.
+- Dev/test env overrides: `VC_MODELS_DIR` (models root, holds `stt/` and `tts/`), `VC_SETTINGS_DIR` (settings store dir).
+- Engines load once and stay warm: the STT recogniser (worker thread) on first dictation, the TTS engine (child process) per voice and speed. Logs: `[stt] sherpa model-load ms=`, `[stt] sherpa final ms_after_end=`, `[tts] sherpa model-load ms=`, `[tts] sherpa first-audio ms=`.
+- Not downloaded: the pill shows "local model not downloaded" (same path as a missing key).
+- Native files to ship (linux-x64), next to the app, outside the asar (`asarUnpack`):
+  - `sherpa-onnx-node` 2.0.4 (STT, Kokoro): `sherpa-onnx-linux-x64/sherpa-onnx.node`, `libsherpa-onnx-c-api.so`, `libonnxruntime.so`.
+  - `sherpa-onnx-node-v1` (alias of 1.13.8, Piper needs its espeak): `sherpa-onnx.node`, `libsherpa-onnx-c-api.so`, `libsherpa-onnx-cxx-api.so`, `libonnxruntime.so` from its own `sherpa-onnx-linux-x64`.
+  - asarUnpack globs: `**/node_modules/sherpa-onnx-*/**` (covers the JS wrappers, the `.node` and the `.so` files of both versions).
+- Bundled `.mjs` helpers: the `copy-sherpa-helpers` plugin in `electron.vite.config.ts` copies `worker.mjs`, `agc.mjs`, `decodeQueue.mjs`, `recognizerCore.mjs`, `turnAudio.mjs` (STT) and `engine-host.mjs` (TTS) next to `out/main/index.js`. They are started by `new URL('./x.mjs', import.meta.url)`, so they must stay beside the bundle (and be unpacked from the asar when packaged).
+- Proof (offline): `unshare -rn` plus `pnpm task dictation ...` / `pnpm task read-aloud` with `VC_SETTINGS_DIR` (providers sherpa) and `VC_MODELS_DIR`; see `docs/mvp-smoke.md` for what still needs ears.
+
 ## Sandbox
 
 - Ubuntu 24.04+ restricts unprivileged user namespaces. A process started by GNOME (shortcut) aborts on the SUID sandbox check, so the launcher may add `--no-sandbox`.

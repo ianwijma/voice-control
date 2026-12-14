@@ -29,8 +29,10 @@ const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(
 export default (async (ctx) => {
   const seconds = parseSeconds(ctx.args)
   const settings = await ctx.services.settings.get()
-  const apiKey = process.env['DEEPGRAM_API_KEY'] || (await ctx.services.settings.getKey('deepgram'))
-  if (!apiKey) {
+  // Local sherpa (settings stt.provider = 'sherpa', e.g. via VC_SETTINGS_DIR): no key needed.
+  const sherpa = settings.stt.provider === 'sherpa'
+  const apiKey = sherpa ? '' : process.env['DEEPGRAM_API_KEY'] || (await ctx.services.settings.getKey('deepgram'))
+  if (!sherpa && !apiKey) {
     ctx.log('no Deepgram key (DEEPGRAM_API_KEY or settings); abort')
     return
   }
@@ -51,7 +53,11 @@ export default (async (ctx) => {
     ctx.log('clean-up spare warming')
   }
 
-  const session = ctx.services.stt.start({ apiKey, model: settings.stt.model })
+  const session = ctx.services.stt.start({
+    apiKey,
+    model: settings.stt.model,
+    ...(sherpa ? { provider: 'sherpa' as const } : {}),
+  })
   let mainChunks = 0
   let mainBytes = 0
   ctx.onRenderer('stt:pcm', (pcm) => {
