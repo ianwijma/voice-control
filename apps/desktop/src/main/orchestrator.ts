@@ -5,6 +5,7 @@ import {
   type CleanupEngine,
   type CleanupOptions,
   type CommandId,
+  type KeyProvider,
   type MainToRenderer,
   type Pcm,
   type Settings,
@@ -15,6 +16,7 @@ import {
   type TtsControl,
   type TtsOverlayState,
   type TtsPlaybackEvent,
+  type TtsProviderId,
   type WindowId,
 } from '../shared/contracts'
 import { emitCommand } from './commands'
@@ -53,6 +55,12 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 const isAbort = (e: unknown): boolean => e instanceof Error && e.name === 'AbortError'
 const logText = process.env['VC_LOG_TEXT'] === '1'
+
+/** TTS providers that need a stored API key, and the name shown when it is missing. */
+const TTS_KEY_PROVIDERS: Partial<Record<TtsProviderId, { id: KeyProvider; name: string }>> = {
+  cartesia: { id: 'cartesia', name: 'Cartesia' },
+  elevenlabs: { id: 'elevenlabs', name: 'ElevenLabs' },
+}
 
 type SttPhase = 'idle' | 'starting' | 'listening' | 'processing'
 type TtsPhase = 'idle' | 'starting' | 'speaking' | 'paused'
@@ -333,18 +341,21 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       ttsError('No text selected', false)
       return
     }
-    let apiKey: string
+    let apiKey = ''
     let s: Settings
     try {
-      apiKey = await store.getKey('cartesia')
       s = await store.get()
+      // Only hosted providers have a key; others (sherpa, macos) read aloud without one.
+      const keyed = TTS_KEY_PROVIDERS[s.tts.provider]
+      if (keyed) apiKey = await store.getKey(keyed.id)
     } catch (e) {
       if (current()) ttsError(`Settings unavailable: ${errMsg(e)}`, false)
       return
     }
     if (!current()) return
-    if (apiKey === '') {
-      ttsError('No Cartesia API key', false)
+    const keyed = TTS_KEY_PROVIDERS[s.tts.provider]
+    if (keyed && apiKey === '') {
+      ttsError(`No ${keyed.name} API key`, false)
       return
     }
 
@@ -358,11 +369,12 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     ttsSend({ state: 'speaking' })
     registerEsc()
 
-    // A saved speed outside the supported 0.6-1.5 range is clamped on use.
+    // A saved speed outside 0.6-1.5 is clamped here; the tts service narrows it per provider.
     const speed = Number.isFinite(s.tts.speed) ? Math.min(1.5, Math.max(0.6, s.tts.speed)) : 1
-    log(`tts speak voice=${s.tts.voice || '(default)'} speed=${speed} model=${s.tts.model}`)
+    log(`tts speak provider=${s.tts.provider} voice=${s.tts.voice || '(default)'} speed=${speed} model=${s.tts.model}`)
     try {
       const stream = services.tts.speak(text, {
+        provider: s.tts.provider,
         apiKey,
         model: s.tts.model,
         voice: s.tts.voice,

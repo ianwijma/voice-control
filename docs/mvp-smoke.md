@@ -33,3 +33,8 @@ Setup: `pnpm start`, open Settings, save Deepgram and Cartesia keys. Default Ctr
 9. After quitting
    - Quit from the tray, run `dconf list /org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/`.
    - Pass: no `voice-control-*` entries remain.
+10. ElevenLabs read-aloud
+   - Save an ElevenLabs key in Settings, pick ElevenLabs and a voice in the TTS picker, select a paragraph, press the read-aloud shortcut.
+   - Pass: you hear that voice, natural, with pause/resume and Esc working. Repeat at speed 0.8 and at 1.2.
+   - ElevenLabs accepts only speed 0.7-1.2: at 1.5 you should hear the same pace as 1.2, not an error.
+   - Automated (2026-12-14, `VC_TTS_PROVIDER=elevenlabs pnpm task read-aloud`): audio, progress to 1, pause/resume/stop pass at 0.8, 1 and 1.2. Not proven: how it sounds.

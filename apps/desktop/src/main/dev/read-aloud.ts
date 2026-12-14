@@ -1,5 +1,8 @@
 // Lane E: read-aloud dev task. Run: pnpm task read-aloud
-import type { TtsPlaybackEvent } from '../../shared/contracts'
+// Env: VC_TTS_PROVIDER (cartesia | elevenlabs, default cartesia), VC_TTS_SPEED (default 1),
+// VC_TTS_MODEL / VC_TTS_VOICE (default: the provider's),
+// CARTESIA_API_KEY / ELEVENLABS_API_KEY (else the saved key). The key is never logged.
+import type { KeyProvider, TtsPlaybackEvent, TtsProviderId } from '../../shared/contracts'
 import type { DevContext, DevTask } from './types'
 
 interface Ev extends TtsPlaybackEvent {
@@ -12,11 +15,19 @@ const TEXT_B = 'This second sentence will be stopped early. Nothing after that s
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 export default (async (ctx: DevContext) => {
-  const apiKey = process.env.CARTESIA_API_KEY || (await ctx.services.settings.getKey('cartesia').catch(() => ''))
+  const provider: TtsProviderId = process.env.VC_TTS_PROVIDER === 'elevenlabs' ? 'elevenlabs' : 'cartesia'
+  const keyProvider: KeyProvider = provider === 'elevenlabs' ? 'elevenlabs' : 'cartesia'
+  const envVar = provider === 'elevenlabs' ? 'ELEVENLABS_API_KEY' : 'CARTESIA_API_KEY'
+  const apiKey = process.env[envVar] || (await ctx.services.settings.getKey(keyProvider).catch(() => ''))
   if (!apiKey) {
-    ctx.log('ERROR no Cartesia key: set CARTESIA_API_KEY or save one in settings')
+    ctx.log(`ERROR no ${provider} key: set ${envVar} or save one in settings`)
     return
   }
+  const speedEnv = Number(process.env.VC_TTS_SPEED ?? '1')
+  const speed = Number.isFinite(speedEnv) ? speedEnv : 1
+  const model = process.env.VC_TTS_MODEL ?? ''
+  const voice = process.env.VC_TTS_VOICE ?? ''
+  ctx.log(`provider=${provider} speed=${speed} model=${model || '(default)'} voice=${voice || '(default)'}`)
 
   const t0 = Date.now()
   const now = () => Date.now() - t0
@@ -67,7 +78,7 @@ export default (async (ctx: DevContext) => {
     signal: AbortSignal,
     stats: { firstMs: number; bytes: number; sampleRate: number; stopForwarding: boolean; errName: string },
   ): Promise<void> {
-    const stream = ctx.services.tts.speak(text, { apiKey, model: '', voice: '', speed: 1, signal })
+    const stream = ctx.services.tts.speak(text, { provider, apiKey, model, voice, speed, signal })
     stats.sampleRate = stream.sampleRate
     const start = Date.now()
     try {
@@ -162,7 +173,7 @@ export default (async (ctx: DevContext) => {
     const probe = new AbortController()
     let probeErr = 'normally'
     try {
-      for await (const _ of ctx.services.tts.speak(TEXT_B, { apiKey, model: '', voice: '', speed: 1, signal: probe.signal })) {
+      for await (const _ of ctx.services.tts.speak(TEXT_B, { provider, apiKey, model, voice, speed, signal: probe.signal })) {
         probe.abort()
       }
     } catch (e) {

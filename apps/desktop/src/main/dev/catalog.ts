@@ -46,7 +46,7 @@ export default (async (ctx) => {
       if (v) await settings.setKey(p, v)
     }
     const status = await settings.keyStatus()
-    ctx.log(`keys present: deepgram=${status.deepgram} cartesia=${status.cartesia}`)
+    ctx.log(`keys present: deepgram=${status.deepgram} cartesia=${status.cartesia} elevenlabs=${status.elevenlabs}`)
 
     const catalog = createCatalogService({ settings, engines: ctx.services.engines })
     const show = async (label: string, q: CatalogQuery): Promise<void> => {
@@ -64,6 +64,8 @@ export default (async (ctx) => {
     await show('stt-model deepgram', { kind: 'stt-model', provider: 'deepgram' })
     await show('tts-model cartesia', { kind: 'tts-model', provider: 'cartesia' })
     await show('tts-voice cartesia', { kind: 'tts-voice', provider: 'cartesia' })
+    await show('tts-model elevenlabs', { kind: 'tts-model', provider: 'elevenlabs' })
+    await show('tts-voice elevenlabs', { kind: 'tts-voice', provider: 'elevenlabs' })
     await show('ai-model claude', { kind: 'ai-model', provider: 'claude' })
     await show('ai-model codex', { kind: 'ai-model', provider: 'codex' })
   } finally {

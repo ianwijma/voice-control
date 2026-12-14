@@ -1,6 +1,6 @@
 // Lane F: picker lists (rows 13, 14, 16, 18).
 // - stt-model: Deepgram, static list.
-// - tts-model / tts-voice: Cartesia API with the stored key.
+// - tts-model / tts-voice: hosted providers (Cartesia, ElevenLabs) with each one's stored key.
 // - ai-model: each engine's listModels(configDir) through the contract; a failing engine gives [].
 import type {
   AiCli,
@@ -8,6 +8,7 @@ import type {
   CatalogQuery,
   CatalogService,
   CleanupEngine,
+  KeyProvider,
   SettingsStore,
 } from '../../shared/contracts'
 
@@ -24,6 +25,18 @@ const DEEPGRAM_MODELS: CatalogItem[] = [
 const CARTESIA_FALLBACK_MODELS: CatalogItem[] = [{ provider: 'cartesia', id: 'sonic-3.6', name: 'sonic-3.6' }]
 
 const AI_CLIS: readonly AiCli[] = ['claude', 'codex']
+
+const ELEVENLABS_URL = 'https://api.elevenlabs.io'
+
+const ELEVENLABS_DEFAULT_MODEL = 'eleven_flash_v2_5'
+const ELEVENLABS_FALLBACK_MODELS: CatalogItem[] = [
+  { provider: 'elevenlabs', id: ELEVENLABS_DEFAULT_MODEL, name: ELEVENLABS_DEFAULT_MODEL },
+]
+/**
+ * Models the multi-context WebSocket refuses (live check 2026-12-14: eleven_v3, eleven_v3_conversational,
+ * eleven_v4, eleven_v4_turbo give no audio). Hidden so the picker never offers a model that cannot read aloud.
+ */
+const ELEVENLABS_NO_STREAM = /^eleven_v[3-9]/
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -78,6 +91,92 @@ async function fetchCartesiaVoices(apiKey: string): Promise<CatalogItem[]> {
   return out
 }
 
+async function elevenLabsGet(path: string, apiKey: string): Promise<unknown> {
+  const res = await fetch(`${ELEVENLABS_URL}${path}`, {
+    headers: { 'xi-api-key': apiKey },
+    signal: AbortSignal.timeout(15_000),
+  })
+  // Never include the key or request headers in the error.
+  if (!res.ok) throw new Error(`ElevenLabs ${path.split('?')[0]} failed: HTTP ${res.status}`)
+  return res.json()
+}
+
+async function fetchElevenLabsModels(apiKey: string): Promise<CatalogItem[]> {
+  const body = await elevenLabsGet('/v1/models', apiKey)
+  if (!Array.isArray(body)) throw new Error('ElevenLabs: unexpected response')
+  const out: CatalogItem[] = []
+  for (const m of body) {
+    if (!isRecord(m) || typeof m['model_id'] !== 'string' || m['can_do_text_to_speech'] !== true) continue
+    if (ELEVENLABS_NO_STREAM.test(m['model_id'])) continue
+    const name = typeof m['name'] === 'string' && m['name'] !== '' ? m['name'] : m['model_id']
+    const langs = Array.isArray(m['languages']) ? m['languages'].length : 0
+    out.push({
+      provider: 'elevenlabs',
+      id: m['model_id'],
+      name,
+      ...(langs > 0 ? { meta: `${langs} languages` } : {}),
+    })
+  }
+  // The picker preselects the first model: put the fast default first.
+  const d = out.findIndex((i) => i.id === ELEVENLABS_DEFAULT_MODEL)
+  if (d > 0) out.unshift(...out.splice(d, 1))
+  return out
+}
+
+async function fetchElevenLabsVoices(apiKey: string): Promise<CatalogItem[]> {
+  const out: CatalogItem[] = []
+  let token = ''
+  for (let page = 0; page < MAX_VOICE_PAGES; page++) {
+    const q = `page_size=${VOICE_PAGE}${token ? `&next_page_token=${encodeURIComponent(token)}` : ''}`
+    const body = await elevenLabsGet(`/v2/voices?${q}`, apiKey)
+    if (!isRecord(body)) throw new Error('ElevenLabs: unexpected response')
+    const voices = Array.isArray(body['voices']) ? body['voices'] : []
+    for (const v of voices) {
+      if (!isRecord(v) || typeof v['voice_id'] !== 'string') continue
+      const name = typeof v['name'] === 'string' && v['name'] !== '' ? v['name'] : v['voice_id']
+      const labels = isRecord(v['labels']) ? v['labels'] : {}
+      const meta = [labels['accent'], labels['gender'], v['category']].filter(
+        (x): x is string => typeof x === 'string' && x !== '',
+      )
+      out.push({
+        provider: 'elevenlabs',
+        id: v['voice_id'],
+        name,
+        ...(meta.length > 0 ? { meta: meta.join(' / ') } : {}),
+      })
+    }
+    const next = body['next_page_token']
+    if (body['has_more'] !== true || typeof next !== 'string' || next === '') break
+    token = next
+  }
+  return out
+}
+
+/** Hosted TTS providers (need an API key). A new hosted provider is one row. */
+const TTS_PROVIDERS: Partial<
+  Record<
+    KeyProvider,
+    {
+      models: (apiKey: string) => Promise<CatalogItem[]>
+      voices: (apiKey: string) => Promise<CatalogItem[]>
+      fallbackModels: CatalogItem[]
+    }
+  >
+> = {
+  cartesia: {
+    models: fetchCartesiaModels,
+    voices: fetchCartesiaVoices,
+    fallbackModels: CARTESIA_FALLBACK_MODELS,
+  },
+  elevenlabs: {
+    models: fetchElevenLabsModels,
+    voices: fetchElevenLabsVoices,
+    fallbackModels: ELEVENLABS_FALLBACK_MODELS,
+  },
+}
+
+const TTS_PROVIDER_IDS = (Object.keys(TTS_PROVIDERS) as KeyProvider[])
+
 export function createCatalogService(deps: {
   settings: SettingsStore
   engines: Record<AiCli, CleanupEngine>
@@ -103,6 +202,37 @@ export function createCatalogService(deps: {
     return items
   }
 
+  async function ttsModels(provider: KeyProvider, refresh: boolean): Promise<CatalogItem[]> {
+    const entry = TTS_PROVIDERS[provider]
+    if (!entry) return []
+    const apiKey = await deps.settings.getKey(provider)
+    const fallback = entry.fallbackModels.map((i) => ({ ...i, ...(apiKey ? {} : { needsKey: true }) }))
+    if (!apiKey) return fallback
+    const key = `${provider}:models`
+    try {
+      return await cached(key, apiKey, refresh, async () => {
+        const live = await entry.models(apiKey)
+        if (live.length === 0) throw new Error('no TTS models')
+        return live
+      })
+    } catch {
+      return hitFor(key, apiKey) ?? fallback
+    }
+  }
+
+  async function ttsVoices(provider: KeyProvider, refresh: boolean): Promise<CatalogItem[]> {
+    const entry = TTS_PROVIDERS[provider]
+    if (!entry) return []
+    const apiKey = await deps.settings.getKey(provider)
+    if (!apiKey) return []
+    const key = `${provider}:voices`
+    try {
+      return await cached(key, apiKey, refresh, () => entry.voices(apiKey))
+    } catch {
+      return hitFor(key, apiKey) ?? []
+    }
+  }
+
   async function aiModels(cli: AiCli, refresh: boolean): Promise<CatalogItem[]> {
     const settings = await deps.settings.get()
     const configDir = settings.ai.configDir[cli]
@@ -125,30 +255,14 @@ export function createCatalogService(deps: {
         case 'stt-model':
           return wants('deepgram') ? DEEPGRAM_MODELS.map((i) => ({ ...i })) : []
         case 'tts-model': {
-          if (!wants('cartesia')) return []
-          const apiKey = await deps.settings.getKey('cartesia')
-          const fallback = CARTESIA_FALLBACK_MODELS.map((i) => ({ ...i, ...(apiKey ? {} : { needsKey: true }) }))
-          if (!apiKey) return fallback
-          try {
-            const items = await cached('cartesia:models', apiKey, refresh, async () => {
-              const live = await fetchCartesiaModels(apiKey)
-              if (live.length === 0) throw new Error('no TTS models')
-              return live
-            })
-            return items
-          } catch {
-            return hitFor('cartesia:models', apiKey) ?? fallback
-          }
+          const ids = TTS_PROVIDER_IDS.filter((p) => wants(p))
+          const lists = await Promise.all(ids.map((p) => ttsModels(p, refresh)))
+          return lists.flat()
         }
         case 'tts-voice': {
-          if (!wants('cartesia')) return []
-          const apiKey = await deps.settings.getKey('cartesia')
-          if (!apiKey) return []
-          try {
-            return await cached('cartesia:voices', apiKey, refresh, () => fetchCartesiaVoices(apiKey))
-          } catch {
-            return hitFor('cartesia:voices', apiKey) ?? []
-          }
+          const ids = TTS_PROVIDER_IDS.filter((p) => wants(p))
+          const lists = await Promise.all(ids.map((p) => ttsVoices(p, refresh)))
+          return lists.flat()
         }
         case 'ai-model': {
           const clis = AI_CLIS.filter((c) => wants(c))

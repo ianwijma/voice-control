@@ -6,7 +6,7 @@ export default defineConfig({
     build: {
       // Third-party deps stay external (resolved from node_modules at runtime).
       // @pva/* export raw .ts sources, so they must be bundled.
-      externalizeDeps: { exclude: ['@pva/core', '@pva/protocol', '@pva/stt-deepgram', '@pva/tts-cartesia', '@pva/agent-claude-code'] },
+      externalizeDeps: { exclude: ['@pva/core', '@pva/protocol', '@pva/stt-deepgram', '@pva/tts-cartesia', '@pva/tts-elevenlabs', '@pva/agent-claude-code'] },
       rollupOptions: {
         input: { index: resolve(__dirname, 'src/main/index.ts') },
       },

@@ -1,10 +1,36 @@
-// Lane E: text-to-speech service (Cartesia via @pva/tts-cartesia).
+// Lane E: text-to-speech service. Providers live in the PROVIDERS table (Cartesia via
+// @pva/tts-cartesia, ElevenLabs via @pva/tts-elevenlabs); a new provider is one row.
 import { chunkClauses, type Tts } from '@pva/core'
-import { make } from '@pva/tts-cartesia'
+import { make as cartesiaMake } from '@pva/tts-cartesia'
+import { make as elevenLabsMake } from '@pva/tts-elevenlabs'
 import { Cause, Effect, Exit, Fiber, Redacted, Scope, Stream } from 'effect'
-import type { Pcm, TtsOptions, TtsService, TtsStream } from '../../shared/contracts'
+import type { Pcm, TtsOptions, TtsProviderId, TtsService, TtsStream } from '../../shared/contracts'
 
-const SAMPLE_RATE = 24000
+interface ProviderOptions {
+  apiKey: Redacted.Redacted<string>
+  model?: string
+  voice?: string
+  speed?: number
+  sampleRate?: number
+}
+
+interface ProviderEntry {
+  make: (o: ProviderOptions) => Effect.Effect<Tts['Service'], unknown, Scope.Scope>
+  sampleRate: number
+  /** Inclusive speed range the provider accepts; speed is clamped to it. */
+  speed: readonly [min: number, max: number]
+}
+
+const PROVIDERS: Partial<Record<TtsProviderId, ProviderEntry>> = {
+  cartesia: { make: cartesiaMake, sampleRate: 24000, speed: [0.6, 1.5] },
+  elevenlabs: { make: elevenLabsMake, sampleRate: 24000, speed: [0.7, 1.2] },
+}
+
+const DEFAULT_PROVIDER: TtsProviderId = 'cartesia'
+
+function unavailable(id: TtsProviderId): Error {
+  return new Error(`Text-to-speech provider "${id}" is not available yet`)
+}
 
 interface Built {
   key: string
@@ -27,7 +53,13 @@ export function createTtsService(): TtsService {
   }
 
   async function getTts(o: TtsOptions, self: AbortController): Promise<Tts['Service']> {
-    const key = `${o.apiKey}|${o.model}|${o.voice}|${o.speed}`
+    const provider = o.provider ?? DEFAULT_PROVIDER
+    const entry = PROVIDERS[provider]
+    if (!entry) throw unavailable(provider)
+    const speed = Number.isFinite(o.speed)
+      ? Math.min(entry.speed[1], Math.max(entry.speed[0], o.speed))
+      : undefined
+    const key = `${provider}|${o.apiKey}|${o.model}|${o.voice}|${speed}`
     if (built?.key === key) return built.tts
     if (built) {
       // Abort other in-flight streams first: they use the client we are about to close.
@@ -38,12 +70,15 @@ export function createTtsService(): TtsService {
     }
     const scope = Effect.runSync(Scope.make())
     const tts = Effect.runPromise(
-      make({
-        apiKey: Redacted.make(o.apiKey),
-        ...(o.model ? { model: o.model } : {}),
-        ...(o.voice ? { voice: o.voice } : {}),
-        ...(Number.isFinite(o.speed) ? { speed: o.speed } : {}),
-      }).pipe(Scope.provide(scope)),
+      entry
+        .make({
+          apiKey: Redacted.make(o.apiKey),
+          ...(o.model ? { model: o.model } : {}),
+          ...(o.voice ? { voice: o.voice } : {}),
+          ...(speed !== undefined ? { speed } : {}),
+          sampleRate: entry.sampleRate,
+        })
+        .pipe(Scope.provide(scope)),
     )
     const b: Built = { key, scope, tts }
     built = b
@@ -114,9 +149,12 @@ export function createTtsService(): TtsService {
 
   return {
     speak(text, opts): TtsStream {
+      const provider = opts.provider ?? DEFAULT_PROVIDER
+      const entry = PROVIDERS[provider]
       return {
-        sampleRate: SAMPLE_RATE,
+        sampleRate: entry?.sampleRate ?? 24000,
         async *[Symbol.asyncIterator](): AsyncGenerator<Pcm> {
+          if (!entry) throw unavailable(provider)
           // Register only once iteration starts; an un-iterated stream leaks nothing.
           const ac = new AbortController()
           const external = opts.signal
