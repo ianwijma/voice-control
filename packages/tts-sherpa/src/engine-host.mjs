@@ -41,7 +41,8 @@ process.on("message", async (msg) => {
     case "speak": {
       try {
         // generateAsync runs on the libuv pool, so this process keeps answering IPC while it synthesises.
-        const result = await tts.generateAsync({ text: msg.text, sid: msg.sid ?? speaker, speed })
+        // enableExternalBuffer: false: Electron's V8 memory cage refuses the native module's external sample buffer.
+        const result = await tts.generateAsync({ text: msg.text, sid: msg.sid ?? speaker, speed, enableExternalBuffer: false })
         process.send({ type: "audio", id: msg.id, samples: result.samples })
       } catch (error) {
         process.send({ type: "failed", id: msg.id, message: String(error?.message ?? error) })

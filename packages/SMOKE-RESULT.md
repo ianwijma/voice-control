@@ -88,13 +88,18 @@ byte for byte with `cmp`). Deviations from verbatim:
 - Both `package.json`: `sherpa-onnx-node` 2.0.4 (was 2.0.1). `stt-sherpa` keeps its skeleton's `scripts/load-check.cjs`
   and `load-check` script; its `package.json` is otherwise the reuse one with the skeleton's catalog devDependencies.
 - `tts-sherpa` keeps the `sherpa-onnx-node-v1` alias (`npm:sherpa-onnx-node@1.13.8`); `apps/desktop` gets the same alias.
-- No source edits.
+- One source edit: `tts-sherpa/src/engine-host.mjs` passes `enableExternalBuffer: false` to `generateAsync` (Electron's
+  V8 memory cage refuses the external sample buffer; harmless in plain Node). See the Electron result below.
 
 **Piper on 2.0.4: does not work** (plain Node, `en_US-lessac-medium`): `--vits-data-dir is deprecated and ignored in
 sherpa-onnx >= v2.0.0` then `Failed to convert 'Sure, I can do that.' to token IDs` / `TTS generation produced no
 audio`. `sherpa-onnx-node-v1` 1.13.8 with the same model: 27136 samples at 22050 Hz (1.23 s). So the alias stays.
 
-**v1 in Electron 45.7.0 (forked child as Engine does it, `pnpm task sherpa-load`): loads, cannot generate.** The child
+**RESOLVED: with `enableExternalBuffer: false` both engines generate in Electron.** `pnpm task sherpa-load` (forked
+child from `out/main`): Piper v1 `en_US-lessac-medium` 47398 bytes of s16 audio in 1890 ms; Kokoro 2.0.4 `af_heart`
+53358 bytes in 1846 ms; STT worker unchanged (no sherpa call in it returns samples). The failure below was without the flag.
+
+**v1 in Electron 45.7.0 without the flag (forked child as Engine does it): loads, cannot generate.** The child
 (`engine-host.mjs` from `out/main`) loads the module and the model and reports ready, but every `generate*` call fails:
 `generateAsync` -> `TTS settlement failed`, `generate` (sync) -> `External buffers are not allowed` (Electron's V8
 memory cage refuses the external sample buffer). Same under plain `ELECTRON_RUN_AS_NODE=1 electron x.mjs`, and the same
