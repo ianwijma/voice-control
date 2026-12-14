@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 600 15px system-ui, sans-serif; }
+  body { display: flex; align-items: center; justify-content: center; }
+  .pill { color: #fff; padding: 12px 28px; border-radius: 999px; background: rgba(40, 40, 60, .72); border: 1px solid rgba(255,255,255,.35); box-shadow: 0 4px 18px rgba(0,0,0,.35); }
+  body[data-mode="idle"] .pill { visibility: hidden; }
+  body[data-mode="listening"] .pill { background: rgba(37, 99, 235, .8); }
+  body[data-mode="reading"] .pill { background: rgba(217, 119, 6, .8); }
+</style>
+<body data-mode="idle">
+<div class="pill" id="p">spike pill</div>
+<script>
+  const label = { idle: '', listening: 'listening', reading: 'reading (Esc stops)' };
+  new MutationObserver(() => { document.getElementById('p').textContent = label[document.body.dataset.mode] ?? ''; })
+    .observe(document.body, { attributes: true });
+</script>
+</body>
