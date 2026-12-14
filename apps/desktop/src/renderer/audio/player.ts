@@ -29,6 +29,8 @@ export const createPlayer: CreatePlayer = (h) => {
   let active = false
   let paused = false
   let endFlag = false
+  let pendingPause = false
+  let carry: number | undefined
   let receivedSec = 0
   let nextTime = 0
   let lastProgress = 0
@@ -101,6 +103,8 @@ export const createPlayer: CreatePlayer = (h) => {
     active = false
     paused = false
     endFlag = false
+    pendingPause = false
+    carry = undefined
     receivedSec = 0
     nextTime = 0
     lastProgress = 0
@@ -129,17 +133,39 @@ export const createPlayer: CreatePlayer = (h) => {
   function push(chunk: { pcm: Uint8Array; sampleRate: number; end: boolean }): void {
     try {
       const c = ensureContext()
+      // The contract has no utterance id, so a chunk arriving after 'stop' starts a new
+      // utterance. Main MUST stop forwarding chunks (incl. end:true) BEFORE sending 'stop'.
       if (!active) {
         // New utterance.
+        const wantPause = pendingPause
         resetUtterance()
         active = true
         gain!.gain.value = masterGain()
-        if (c.state === 'suspended') void c.resume().catch(fail)
-        startTicker()
+        if (wantPause) {
+          paused = true
+          h.onLevel(0)
+          h.onState({ state: 'paused', progress: lastProgress })
+          void c.suspend().catch(fail)
+        } else {
+          if (c.state === 'suspended') void c.resume().catch(fail)
+          startTicker()
+        }
       }
-      const samples = chunk.pcm.byteLength >> 1
+      // Carry an odd trailing byte into the next chunk so samples stay aligned.
+      let bytes = chunk.pcm
+      if (carry !== undefined) {
+        const joined = new Uint8Array(bytes.byteLength + 1)
+        joined[0] = carry
+        joined.set(bytes, 1)
+        bytes = joined
+        carry = undefined
+      }
+      if (bytes.byteLength & 1) {
+        carry = bytes[bytes.byteLength - 1]
+      }
+      const samples = bytes.byteLength >> 1
       if (samples > 0) {
-        const view = new DataView(chunk.pcm.buffer, chunk.pcm.byteOffset, samples * 2)
+        const view = new DataView(bytes.buffer, bytes.byteOffset, samples * 2)
         const buf = c.createBuffer(1, samples, chunk.sampleRate)
         const data = buf.getChannelData(0)
         for (let i = 0; i < samples; i++) data[i] = view.getInt16(i * 2, true) / 32768
@@ -169,7 +195,11 @@ export const createPlayer: CreatePlayer = (h) => {
 
   function control(c: 'pause' | 'resume' | 'stop'): void {
     try {
-      if (!active) return
+      if (!active) {
+        // Pause before the first audio: remember it and apply on the first chunk.
+        pendingPause = c === 'pause'
+        return
+      }
       if (c === 'pause') {
         if (paused || !ctx) return
         paused = true
@@ -180,6 +210,7 @@ export const createPlayer: CreatePlayer = (h) => {
       } else if (c === 'resume') {
         if (!paused || !ctx) return
         paused = false
+        startTicker()
         lastEmit = performance.now()
         h.onState({ state: 'playing', progress: progress() })
         void ctx.resume().catch(fail)

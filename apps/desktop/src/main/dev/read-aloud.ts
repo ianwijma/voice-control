@@ -173,6 +173,25 @@ export default (async (ctx: DevContext) => {
   }
   check('B.abort', abortOk, abortNote)
 
+  // ---- Run C: pause before the first audio arrives ----
+  ctx.log('--- Run C: pause before first audio ---')
+  const cFrom = events.length
+  const cStats = { firstMs: -1, bytes: 0, sampleRate: 24000, stopForwarding: false, errName: '' }
+  ctx.send('tts-overlay', 'tts:control', 'pause')
+  await sleep(100)
+  const cDone = forward(TEXT_A, new AbortController().signal, cStats)
+  const cPaused = await waitEvent(cFrom, (e) => e.state === 'paused', 15000)
+  await sleep(1000)
+  const cPlayingWhilePaused = events.slice(cFrom).filter((e) => e.state === 'playing' && cPaused && e.t > cPaused.t).length
+  ctx.send('tts-overlay', 'tts:control', 'resume')
+  const endedC = await waitEvent(cFrom, (e) => e.state === 'ended', 20000)
+  await cDone
+  check(
+    'C.pauseBeforeAudio',
+    !!cPaused && cPlayingWhilePaused === 0 && !!endedC && endedC.progress === 1,
+    `paused=${!!cPaused} playingWhilePaused=${cPlayingWhilePaused} ended=${endedC ? endedC.progress : 'none'}`,
+  )
+
   ctx.send('tts-overlay', 'tts:state', { state: 'hidden', level: 0, progress: 0 })
   ctx.log(failed ? 'RESULT FAIL' : 'RESULT PASS')
 }) satisfies DevTask

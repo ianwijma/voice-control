@@ -26,10 +26,16 @@ export function createTtsService(): TtsService {
     void Effect.runPromise(Scope.close(b.scope, Exit.void)).catch(() => {})
   }
 
-  function getTts(o: TtsOptions): Promise<Tts['Service']> {
+  async function getTts(o: TtsOptions, self: AbortController): Promise<Tts['Service']> {
     const key = `${o.apiKey}|${o.model}|${o.voice}`
     if (built?.key === key) return built.tts
-    if (built) closeScope(built)
+    if (built) {
+      // Abort other in-flight streams first: they use the client we are about to close.
+      const others = [...inflight].filter((a) => a !== self)
+      for (const a of others) a.abort()
+      if (others.length > 0) await new Promise<void>((r) => setTimeout(r, 0))
+      closeScope(built)
+    }
     const scope = Effect.runSync(Scope.make())
     const tts = Effect.runPromise(
       make({
@@ -50,7 +56,7 @@ export function createTtsService(): TtsService {
 
   async function* run(text: string, o: TtsOptions, ac: AbortController): AsyncGenerator<Pcm> {
     // speed: @pva/tts-cartesia has no speed option yet; ignored (open question).
-    const tts = await getTts(o)
+    const tts = await getTts(o, ac)
     if (ac.signal.aborted) throw abortError()
 
     const queue: Pcm[] = []
@@ -108,18 +114,19 @@ export function createTtsService(): TtsService {
 
   return {
     speak(text, opts): TtsStream {
-      const ac = new AbortController()
-      inflight.add(ac)
-      const external = opts.signal
-      const onExternal = () => ac.abort()
-      if (external) {
-        if (external.aborted) ac.abort()
-        else external.addEventListener('abort', onExternal, { once: true })
-      }
       return {
         sampleRate: SAMPLE_RATE,
         async *[Symbol.asyncIterator](): AsyncGenerator<Pcm> {
+          // Register only once iteration starts; an un-iterated stream leaks nothing.
+          const ac = new AbortController()
+          const external = opts.signal
+          const onExternal = () => ac.abort()
+          inflight.add(ac)
           try {
+            if (external) {
+              if (external.aborted) ac.abort()
+              else external.addEventListener('abort', onExternal, { once: true })
+            }
             yield* run(text, opts, ac)
           } finally {
             inflight.delete(ac)
@@ -128,6 +135,8 @@ export function createTtsService(): TtsService {
         },
       }
     },
+    // Caller order: stop forwarding chunks to the player, then cancel(), then send 'stop'
+    // (the player has no utterance id and would treat a late chunk as a new utterance).
     cancel() {
       for (const ac of [...inflight]) ac.abort()
     },
