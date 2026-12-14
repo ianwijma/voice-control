@@ -170,6 +170,8 @@ export interface CatalogItem {
   downloaded?: boolean
   /** Local models only: the download archive (models sharing one archive, e.g. Kokoro voices, share the value). */
   archive?: string
+  /** Local models only: percent (0-100) while a download of its archive is running. */
+  downloading?: number
   /** Local models only: download size in MB. */
   sizeMb?: number
   /**

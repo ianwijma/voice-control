@@ -10,6 +10,7 @@
     "dev": "electron-vite dev -- --ozone-platform=x11 --no-sandbox",
     "build": "electron-vite build",
     "task": "bin/start --dev-task",
+    "test": "vitest run",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json"
   },
   "dependencies": {
@@ -37,6 +38,7 @@
     "electron": "catalog:",
     "electron-vite": "catalog:",
     "typescript": "catalog:",
-    "vite": "catalog:"
+    "vite": "catalog:",
+    "vitest": "catalog:"
   }
 }

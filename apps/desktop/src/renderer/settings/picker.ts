@@ -1,7 +1,8 @@
 // Generic model/voice picker: trigger button, provider rail, search + list, side panel.
 // The three pickers (stt, tts, ai) differ only in their PickerConfig.
-import type { CatalogItem, Settings } from '../../shared/contracts'
+import type { CatalogItem, ModelKind, Settings } from '../../shared/contracts'
 import { el, errMsg, gotoBlock, icon } from './dom'
+import { actionButton, downloadBar, localState, onModelProgress, patchBars, seedModels } from './picker-models'
 import { favKey, favProviders, favSet, toggleFav, type PickerKind } from './picker-favourites'
 import { onSync, settings, update } from './state'
 
@@ -63,6 +64,8 @@ export interface PickerConfig {
   /** Dimmed-row note (e.g. "not downloaded yet"); the row stays selectable. */
   hint?(row: Row): string | null
   emptyText(provider: string): string
+  /** Rows may be local models (Get / Cancel, live download bar). */
+  local?: ModelKind
   /** Config calls the given function when outside state changes (keys, CLI detection). */
   watch(reload: () => void): void
 }
@@ -184,13 +187,19 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
     const s = settings()
     const cur = cfg.isCurrent(s, row)
     const why = cfg.hint?.(row) ?? null
+    const local = cfg.local ? localState(cfg.local, row) : null
     const text = el('div', { class: 't' }, el('b', { text: row.name }))
     const sub = [row.meta, why].filter((x): x is string => !!x).join(' / ')
     if (sub) text.append(el('small', { text: sub }))
+    if (cfg.local && local) {
+      const bar = downloadBar(cfg.local, row, local)
+      if (bar) text.append(bar)
+      if (local.error && !local.running) text.append(el('small', { class: 'err', role: 'alert', text: local.error }))
+    }
     const item = el(
       'div',
       {
-        class: `item${cur ? ' cur' : ''}${why ? ' dim' : ''}`,
+        class: `item${cur ? ' cur' : ''}${why || (local?.local && !local.installed) ? ' dim' : ''}`,
         role: 'option',
         'data-key': `${row.provider}|${row.id}`,
         tabindex: 0,
@@ -198,6 +207,7 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
       },
       text,
       cur ? icon('tick', 'tick') : null,
+      cfg.local && local ? actionButton(cfg.local, row, local, renderList) : null,
     )
     const key = favKey(kind, row.provider, row.id)
     const star = el('button', { class: 'star', type: 'button' }, starIcon())
@@ -383,6 +393,7 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
       }
       const next = await cfg.load(rail, refresh)
       if (id !== requestId) return
+      if (cfg.local) seedModels(cfg.local, next)
       cache.set(rail, next)
       rows = next
       status = 'ready'
@@ -428,6 +439,22 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
     renderList()
   })
   refreshBtn.addEventListener('click', () => void reload(true))
+  if (cfg.local) {
+    const kindLocal = cfg.local
+    onModelProgress((p, structural) => {
+      if (p.kind !== kindLocal) return
+      if (!structural) {
+        patchBars(body, p)
+        return
+      }
+      if (p.state === 'installed') {
+        for (const r of [...rows, ...[...cache.values()].flat()]) if (r.archive === p.archive) r.downloaded = true
+      }
+      if (rail === FAV) rows = favRows()
+      lastSig = ''
+      renderList()
+    })
+  }
   cfg.watch(() => void reload(false))
 
   onSync((s) => {

@@ -3,8 +3,9 @@
 // clicking the real elements, and saves `<prefix>-stt-<state>.png` and `<prefix>-tts-<state>.png` (state default "local").
 // VC_SETTINGS_DIR is required: the task refuses to touch the real settings file.
 // Later phases add states (get / downloading / installed) to STATE_HOOKS and pick one with VC_SHOTS_STATE.
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { BrowserWindow, nativeImage } from 'electron'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { DEFAULT_SETTINGS } from '../../shared/contracts'
 import type { DevContext, DevTask } from './types'
 
@@ -23,13 +24,71 @@ interface ShotApi {
  * State hooks run after the picker is open (rail on the sherpa provider, list loaded) and before the capture.
  * Add a named hook here per state; the default state ("local") needs none.
  */
-const STATE_HOOKS: Record<string, (page: Page, api: ShotApi) => Promise<void>> = {}
+const STATE_HOOKS: Record<string, (page: Page, api: ShotApi) => Promise<void>> = {
+  // Nothing installed (use an empty VC_MODELS_DIR): every local row shows dim + Get.
+  async get(_page, { waitFor }) {
+    await waitFor(`document.querySelector('.main > :not([hidden]) .pk .listbody [data-act="get"]')`, 'a Get button')
+  },
+  // Models in VC_MODELS_DIR (the shared test models): installed rows are normal rows.
+  async installed(_page, { waitFor }) {
+    await waitFor(`document.querySelector('.main > :not([hidden]) .pk .listbody .item')`, 'rows')
+  },
+  // SYNTHETIC: a models:progress event pushed to the window (no real download), 42 % on one row.
+  async downloading(page, { ctx, waitFor }) {
+    const items = await ctx.services.catalog.list({ kind: page === 'stt' ? 'stt-model' : 'tts-voice', provider: 'sherpa' })
+    const pick = items[page === 'stt' ? 0 : 1]
+    if (!pick?.archive) throw new Error('no local row to mark as downloading')
+    ctx.send('settings', 'models:progress', { kind: page, id: pick.id, archive: pick.archive, phase: 'download', pct: 42, state: 'downloading' })
+    await waitFor(`document.querySelector('.main > :not([hidden]) .pk .listbody .dl')`, 'a download bar')
+  },
+}
+
+/**
+ * VC_SHOTS_COMPARE="<left.png>|<right.png>|<out.png>": no settings window; renders the two images side by side
+ * (same height, small labels) in a hidden-less window and saves the capture. Labels: VC_SHOTS_LABELS="L|R".
+ */
+async function compare(spec: string): Promise<void> {
+  const [left, right, out] = spec.split('|')
+  if (!left || !right || !out) throw new Error('VC_SHOTS_COMPARE needs "left|right|out"')
+  const [ll, rl] = (process.env['VC_SHOTS_LABELS'] || 'Design wireframe|Built').split('|')
+  const H = 520
+  const load = (file: string): { uri: string; w: number } => {
+    const buf = readFileSync(file)
+    const size = nativeImage.createFromBuffer(buf).getSize()
+    return { uri: `data:image/png;base64,${buf.toString('base64')}`, w: Math.round((size.width / size.height) * H) }
+  }
+  const a = load(left)
+  const b = load(right)
+  const GAP = 24
+  const PAD = 16
+  const width = PAD * 2 + a.w + GAP + b.w
+  const height = PAD * 2 + 26 + H
+  const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;overflow:hidden;background:#1b1b1f;font:600 15px sans-serif;color:#ddd">
+    <div style="display:flex;gap:${GAP}px;padding:${PAD}px">
+      <figure style="margin:0"><div style="height:26px">${ll}</div><img src="${a.uri}" style="height:${H}px;display:block"></figure>
+      <figure style="margin:0"><div style="height:26px">${rl}</div><img src="${b.uri}" style="height:${H}px;display:block"></figure>
+    </div></body>`
+  const win = new BrowserWindow({ width, height, useContentSize: true, show: true, frame: false })
+  try {
+    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+    await sleep(500)
+    mkdirSync(dirname(out), { recursive: true })
+    writeFileSync(out, (await win.webContents.capturePage()).toPNG())
+  } finally {
+    win.close()
+  }
+}
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 const NAV_TITLE: Record<Page, string> = { stt: 'Speech-to-text', tts: 'Text-to-speech' }
 
 export default (async (ctx) => {
+  const cmp = process.env['VC_SHOTS_COMPARE']
+  if (cmp) {
+    await compare(cmp)
+    return
+  }
   const settingsDir = process.env['VC_SETTINGS_DIR']
   const shotsDir = process.env['VC_SHOTS_DIR']
   if (!settingsDir) throw new Error('VC_SETTINGS_DIR is required (temp settings dir)')

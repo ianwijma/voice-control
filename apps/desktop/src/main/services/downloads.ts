@@ -142,6 +142,6 @@ export function createDownloadsService(deps: DownloadsDeps): DownloadsService {
   return { status, start, cancel, modelDir: dir }
 }
 
-function isSttPreset(id: string): boolean {
+function isSttPreset(id: string): id is 'parakeet-v2' {
   return id === 'parakeet-v2'
 }

@@ -262,8 +262,10 @@ export function createCatalogService(deps: {
       const wants = (p: string): boolean => query.provider === undefined || query.provider === p
       switch (query.kind) {
         case 'stt-model':
-          if (query.provider === 'sherpa' && deps.downloads) return sherpaCatalog(query.kind, deps.downloads)
-          return wants('deepgram') ? DEEPGRAM_MODELS.map((i) => ({ ...i })) : []
+          return [
+            ...(wants('sherpa') && deps.downloads ? sherpaCatalog(query.kind, deps.downloads) : []),
+            ...(wants('deepgram') ? DEEPGRAM_MODELS.map((i) => ({ ...i })) : []),
+          ]
         case 'tts-model': {
           if (query.provider === 'sherpa') return []
           const ids = TTS_PROVIDER_IDS.filter((p) => wants(p))

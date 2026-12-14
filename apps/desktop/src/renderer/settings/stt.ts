@@ -16,7 +16,8 @@ function sttPickerConfig(): PickerConfig {
     badge: providerBadge,
     name: providerName,
     currentProvider: (s) => s.stt.provider,
-    providers: () => railOrder(['deepgram'], Object.keys(byProvider)),
+    providers: () => railOrder(['sherpa', 'deepgram'], Object.keys(byProvider)),
+    local: 'stt',
     async load(provider, refresh) {
       byProvider = groupByProvider(await catalog({ kind: 'stt-model' }, refresh))
       return byProvider[provider] ?? []
