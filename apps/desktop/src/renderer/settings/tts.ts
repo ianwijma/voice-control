@@ -1,7 +1,7 @@
 // Page: Text-to-speech.
 import { DEFAULT_SETTINGS, type TtsProviderId } from '../../shared/contracts'
 import { createColour, TTS_PRESETS } from './colour'
-import { el, label, note } from './dom'
+import { el, label, note, selectBox } from './dom'
 import { keysSection, onKeys } from './keys'
 import { createPicker, type PickerConfig, type Row } from './picker'
 import { catalog, groupByProvider, missingKeyNotice, providerBadge, providerName, railOrder } from './providers'
@@ -78,7 +78,7 @@ function ttsPickerConfig(): PickerConfig {
         'div',
         { class: 'side-inner' },
         el('h4', { text: 'Speech model' }),
-        select,
+        selectBox(select, 'block'),
         el('p', { text: 'The voices below belong to this model. Pick a voice to use it.' }),
       )
     },

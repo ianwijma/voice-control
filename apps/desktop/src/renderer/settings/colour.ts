@@ -1,6 +1,7 @@
 // Overlay accent colour (as in the design): swatch, preset select with "Custom", Pick button.
 import type { Accent } from '../../shared/contracts'
-import { el } from './dom'
+import { el, selectBox } from './dom'
+import { onBeforeFlush } from './state'
 
 export type Preset = readonly [name: string, hex: string]
 
@@ -31,7 +32,7 @@ export function createColour(label: string, presets: Preset[], onChange: (accent
   select.append(el('option', { value: 'custom', text: 'Custom' }))
   const pickBtn = el('button', { class: 'btn', type: 'button', text: 'Pick' })
   const native = el('input', { type: 'color', tabindex: -1, 'aria-hidden': 'true' })
-  const root = el('div', { class: 'colour' }, swatch, select, pickBtn, native)
+  const root = el('div', { class: 'colour' }, swatch, selectBox(select), pickBtn, native)
 
   select.addEventListener('change', () => {
     if (select.value === 'custom') native.click()
@@ -48,6 +49,12 @@ export function createColour(label: string, presets: Preset[], onChange: (accent
       pending = undefined
       onChange(native.value)
     }, 150)
+  })
+  onBeforeFlush(() => {
+    if (pending === undefined) return
+    window.clearTimeout(pending)
+    pending = undefined
+    onChange(native.value)
   })
   native.addEventListener('change', () => {
     window.clearTimeout(pending)

@@ -55,12 +55,40 @@ function emit(): void {
   }
 }
 
+/** Edits not yet handed to `settings:set`. */
+let dirty = false
+/** Things with their own pending (throttled) edit register here; run before the exit flush. */
+const flushHooks = new Set<() => void>()
+export function onBeforeFlush(fn: () => void): void {
+  flushHooks.add(fn)
+}
+
+/**
+ * The window is going away (main destroys it on close): send every pending edit at once,
+ * straight to IPC (not through the save chain, which resolves later). The message is queued
+ * synchronously, so main still receives and saves it after the renderer is gone.
+ */
+function flushOnExit(): void {
+  for (const fn of flushHooks) fn()
+  if (!dirty) return
+  window.clearTimeout(timer)
+  timer = undefined
+  dirty = false
+  window.vc.invoke('settings:set', current).catch((e: unknown) => console.error('exit save failed', errMsg(e)))
+}
+window.addEventListener('pagehide', flushOnExit)
+window.addEventListener('beforeunload', flushOnExit)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushOnExit()
+})
+
 function save(): Promise<void> {
   window.clearTimeout(timer)
   timer = undefined
   inflight++
   chain = chain.then(async () => {
     try {
+      dirty = false
       await window.vc.invoke('settings:set', current)
       setStatus('')
     } catch (e) {
@@ -77,6 +105,7 @@ export function update(mutate: (s: Settings) => void, mode: 'now' | 'debounced' 
   const next = structuredClone(current)
   mutate(next)
   current = next
+  dirty = true
   emit()
   if (mode === 'now') void save()
   else {

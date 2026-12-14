@@ -203,10 +203,14 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
       const again = [...body.querySelectorAll<HTMLElement>('.item')].find((i) => i.dataset['key'] === focusKey)
       again?.focus({ preventScroll: true })
     }
-    if (scrollToCurrent && rows.length > 0) {
-      scrollToCurrent = false
-      body.querySelector('.item.cur')?.scrollIntoView({ block: 'nearest' })
-    }
+    scrollCurrent()
+  }
+
+  /** Bring the selected row into view; waits (flag stays set) while the list is not visible. */
+  function scrollCurrent(): void {
+    if (!scrollToCurrent || rows.length === 0 || body.clientHeight === 0) return
+    scrollToCurrent = false
+    body.querySelector('.item.cur')?.scrollIntoView({ block: 'nearest' })
   }
 
   function renderSide(): void {
@@ -254,7 +258,19 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
     open = next
     panel.hidden = !open
     trigger.setAttribute('aria-expanded', String(open))
+    if (open) {
+      scrollToCurrent = true
+      scrollCurrent()
+    }
   }
+  // The list gets a size when the picker opens or its section is shown: scroll then.
+  let wasVisible = false
+  new ResizeObserver(() => {
+    const visible = body.clientHeight > 0
+    if (visible && !wasVisible) scrollToCurrent = true
+    wasVisible = visible
+    scrollCurrent()
+  }).observe(body)
 
   trigger.addEventListener('click', () => setOpen(!open))
   root.addEventListener('keydown', (e) => {

@@ -66,7 +66,7 @@ export function acceleratorFrom(e: KeyboardEvent): { accel: Accelerator | null; 
   if (key === null) return { accel: null, hint: mods.length > 0 ? `${mods.join('+')}+...` : '' }
   const isFn = /^F\d{1,2}$/.test(key)
   if (mods.length === 0 && !isFn) return { accel: null, hint: 'Add Ctrl, Alt or Super' }
-  if (mods.length > 0 && !e.ctrlKey && !e.altKey && !e.metaKey) return { accel: null, hint: 'Shift alone is not enough: add Ctrl, Alt or Super' }
+  if (!isFn && mods.length > 0 && !e.ctrlKey && !e.altKey && !e.metaKey) return { accel: null, hint: 'Shift alone is not enough: add Ctrl, Alt or Super' }
   return { accel: [...mods, key].join('+'), hint: '' }
 }
 

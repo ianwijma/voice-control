@@ -44,6 +44,11 @@ export function icon(name: keyof typeof ICONS, cls = ''): SVGSVGElement {
   return svg
 }
 
+/** Wraps a `.select` with the design's chevron (an inline SVG: the CSP blocks data: images). */
+export function selectBox(select: HTMLSelectElement, cls = ''): HTMLElement {
+  return el('span', { class: `selbox ${cls}`.trim() }, select, icon('chev'))
+}
+
 export function label(text: string): HTMLElement {
   return el('div', { class: 'label', text })
 }
