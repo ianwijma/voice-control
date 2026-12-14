@@ -1,0 +1,116 @@
+# electron-builder config for the release builds (scripts/release/package.sh, `pnpm --filter @voice-control/desktop dist`).
+# Docs: docs/releasing.md. Build output goes to apps/desktop/dist (git-ignored).
+appId: com.voicecontrol.VoiceControl
+productName: voice-control
+executableName: voice-control
+copyright: voice-control
+
+directories:
+  output: dist
+  buildResources: build
+
+# Generated from assets/icon.svg by scripts/release/icon.mjs (git-ignored).
+icon: build/icon.png
+
+# electron-vite builds into out/. Runtime dependencies (everything in `dependencies` except the @pva/* workspace
+# packages, which electron-vite bundles) are added from node_modules by electron-builder.
+files:
+  - out/**
+  - package.json
+  - "!node_modules/@pva/**"
+  # tsx (and its esbuild) is a dependency of @pva/core for scripts only; the app never loads it.
+  - "!node_modules/tsx/**"
+  - "!node_modules/esbuild/**"
+  - "!node_modules/@esbuild/**"
+  # The dev launcher. The packaged app must NOT ship it: platform/wayland.ts runs `<app>/bin/voice-control` when it
+  # exists and otherwise the `voice-control` on PATH, which is the deb's /usr/bin link.
+  - "!bin/**"
+  - "!src/**"
+  - "!**/*.map"
+  - "!**/*.{test,spec}.{ts,js,mjs}"
+
+# Every native module here is an N-API prebuild (sherpa-onnx-*, uiohook-napi): nothing is compiled, so no rebuild step.
+npmRebuild: false
+
+asar: true
+# Native files cannot be loaded from inside an asar. The six sherpa .mjs helpers are started by
+# `new URL('./x.mjs', import.meta.url)` as a worker thread and a forked child, which also need real files.
+asarUnpack:
+  - "**/node_modules/sherpa-onnx-*/**"
+  - "**/node_modules/uiohook-napi/**"
+  - out/main/*.mjs
+  - out/main/chunks/*.mjs
+
+linux:
+  target:
+    - target: deb
+      arch: [x64]
+    - target: AppImage
+      arch: [x64]
+  category: Utility;Accessibility
+  # Electron derives the Wayland app_id / X11 WM_CLASS from `desktopName` in package.json
+  # (com.voicecontrol.VoiceControl.desktop). This also names the installed .desktop file after it, and the hold-to-talk
+  # portal and GNOME shortcuts depend on that id.
+  syncDesktopName: true
+  # Required for the deb. A no-reply address on purpose: no personal e-mail in the package.
+  maintainer: voice-control <noreply@users.noreply.github.com>
+  synopsis: Voice dictation and read-aloud
+  description: Dictate into any app and have text read aloud, with global shortcuts. Cloud or local (offline) speech.
+  desktop:
+    entry:
+      Name: Voice Control
+      X-GNOME-UsesNotifications: "false"
+      Actions: "ToggleStt;ToggleTts;Stop;"
+    # `voice-control` is the launcher on PATH (the deb links /usr/bin/voice-control to /opt/voice-control/voice-control).
+    desktopActions:
+      ToggleStt:
+        Name: Toggle dictation
+        Exec: voice-control --toggle-stt
+      ToggleTts:
+        Name: Toggle read aloud
+        Exec: voice-control --toggle-tts
+      Stop:
+        Name: Stop
+        Exec: voice-control --stop
+
+deb:
+  # The package name would otherwise be the npm name (@voice-control/desktop).
+  packageName: voice-control
+  packageCategory: utils
+  # The npm name has a slash, which breaks the default file name too. The release asset name (scripts/release/targets.sh).
+  artifactName: voice-control-${version}-linux-x86_64.${ext}
+  # electron-builder's default list (FpmTarget.getDefaultDepends) plus the tools the app runs: dconf (GNOME shortcuts)
+  # and xdotool. The default after-install script stays: it links /usr/bin/voice-control, sets up chrome-sandbox and
+  # installs resources/apparmor-profile to /etc/apparmor.d/voice-control on AppArmor 4 (Ubuntu 24.04+).
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    - dconf-cli
+    - xdotool
+
+appImage:
+  artifactName: voice-control-${version}-linux-x86_64.${ext}
+
+mac:
+  target:
+    - target: dmg
+  category: public.app-category.utilities
+  # Ad-hoc signature ("-"): Apple silicon refuses to run fully unsigned arm64 binaries. It is not a Developer ID
+  # signature, so Gatekeeper still blocks the app (see the install notes). No hardened runtime, no notarisation.
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  extendInfo:
+    NSMicrophoneUsageDescription: Voice Control records your voice to turn it into text.
+
+dmg:
+  sign: false
+  # --arm64 / --x64 builds: ${arch} is arm64 or x64; scripts/release/package.sh renames to the release asset names.
+  artifactName: voice-control-${version}-mac-${arch}.${ext}

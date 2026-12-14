@@ -1,0 +1,350 @@
+name: Release
+
+# The run's title in the Actions list, e.g. "Release minor prerelease (rc) · dry run".
+run-name: Release ${{ inputs.version_bump }} ${{ inputs.release_type }}${{ inputs.release_type == 'prerelease' && format(' ({0})', inputs.prerelease_identifier) || '' }}${{ inputs.dry_run && ' · dry run' || '' }}
+
+# FIRST RELEASE: the version in package.json is 0.0.0 until the first release. Run this workflow once with
+# version_bump = minor, release_type = release and dry_run = false: 0.0.0 + minor -> 0.1.0, tag v0.1.0, a full stable
+# release. (A first release candidate would be v0.1.0-rc.0.)
+#
+# Run from the GitHub UI: Actions -> Release -> "Run workflow". Same flow as pr-reviewer and visualize-prs.
+#
+# 1. `plan` runs the version tests, typecheck, unit tests and the headless bundle-check, works out the new version and
+#    writes a summary of what is released now and what this run will release. It fails on blockers (e.g. the tag
+#    already exists). Nothing is changed yet.
+# 2. `version` commits the new version (root and apps/desktop package.json) to the default branch and pushes the
+#    `vX.Y.Z` tag. Starting the run is the approval; the `release` environment only limits releases to the default
+#    branch (add required reviewers to it if an approval step is wanted). Skipped on a dry run.
+# 3. `package` checks out that tag and builds the app with electron-builder for each target (Linux x64 deb + AppImage,
+#    macOS Apple silicon and Intel dmg), smoke-tests the build and uploads the files. No Windows, no signing: the macOS
+#    builds are ad-hoc signed only, unsigned for Gatekeeper, and untested.
+# 4. `checksums` (read-only) collects the files, writes SHA256SUMS and keeps everything as the workflow artifact
+#    voice-control-<version>.
+# 5. `release` (the only job besides `version` with `contents: write`) downloads that artifact and creates the GitHub
+#    Release with the files attached. A version with a `-` (0.2.0-rc.0) is marked as a GitHub prerelease; a plain one is
+#    marked latest.
+#
+# A dry run does everything except commit, tag, push and release (`version` and `release` are skipped, so it makes no
+# commit, tag or environment deployment and no job holds a write permission): the installers are still uploaded as a
+# workflow artifact.
+#
+# If `package`, `checksums` or `release` fails, use "Re-run failed jobs": it builds the tag that was already pushed and
+# does not bump the version again. A failed `release` re-runs only itself and reuses the artifact. That also means it
+# builds the scripts as they are IN the tag: a fix on main does not reach an already pushed tag. If the failure was in a script, merge the fix, revert the bump commit, delete the unreleased tag
+# and start a new run (the `plan` job refuses while the tag exists).
+#
+# Before a real release, run it once with dry_run = true: it builds and packages all three targets and keeps the files.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_bump:
+        description: Version bump
+        type: choice
+        required: true
+        default: patch
+        # Examples from 1.2.3 (see scripts/next-version.mjs):
+        options:
+          - patch # 1.2.4 (bug fixes)
+          - minor # 1.3.0 (new features, backwards compatible)
+          - major # 2.0.0 (breaking changes)
+      release_type:
+        description: Release type (prerelease = release candidate, marked as a GitHub prerelease; release = stable, marked as latest)
+        type: choice
+        required: true
+        default: prerelease
+        # prerelease: 1.2.3 + minor -> 1.3.0-rc.0; run it again -> 1.3.0-rc.1, ...
+        # release:    1.2.3 + minor -> 1.3.0; on a candidate, 1.3.0-rc.1 + minor -> 1.3.0
+        options:
+          - prerelease
+          - release
+      dry_run:
+        description: Dry run (no commit, tag, push or GitHub Release; the build is kept as a workflow artifact)
+        type: boolean
+        required: false
+        default: true
+      prerelease_identifier:
+        description: Prerelease identifier, for prereleases only (rc -> 1.3.0-rc.0)
+        type: string
+        required: false
+        default: rc
+
+permissions:
+  contents: read
+
+# One release at a time, and never cancel one halfway through.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  plan:
+    name: Plan release (${{ inputs.version_bump }} ${{ inputs.release_type }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      tag: ${{ steps.next.outputs.tag }}
+      prerelease: ${{ steps.next.outputs.prerelease }}
+    steps:
+      # Running a workflow already needs write access to the repository. This also limits releases to the logins in the
+      # RELEASE_ACTORS repository variable (space- or comma-separated), or to the repository owner when it is unset.
+      - name: Require an allowed releaser
+        env:
+          ACTOR: ${{ github.actor }}
+          ALLOWED: ${{ vars.RELEASE_ACTORS || github.repository_owner }}
+        run: |
+          for login in ${ALLOWED//,/ }; do
+            if [[ "${login,,}" == "${ACTOR,,}" ]]; then exit 0; fi
+          done
+          echo "::error::${ACTOR} may not run releases (allowed: ${ALLOWED})."
+          exit 1
+
+      - name: Require the default branch
+        if: github.ref_name != github.event.repository.default_branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          echo "::error::Releases run from '${DEFAULT_BRANCH}' only (got '${BRANCH}')."
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # all tags, for the changes since the last release
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Run Node tests (version scripts)
+        run: pnpm test:release
+
+      # Same checks as local development: typecheck and the unit tests of every package.
+      - run: pnpm typecheck
+      - run: pnpm test
+
+      # Needs a display: Electron runs under a virtual one. The task builds the app, starts it, checks that the @pva/*
+      # packages are bundled and that the external dependencies (incl. the uiohook-napi native module) load, then quits.
+      # Temp data dirs, and no GNOME shortcut writes (it is not a GNOME session anyway). bin/voice-control adds
+      # --no-sandbox by itself when the runner's sandbox is unusable.
+      - name: Bundle check (headless)
+        run: |
+          set -o pipefail
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends xvfb
+          tmp="$(mktemp -d)"
+          export VC_SETTINGS_DIR="$tmp/settings" VC_MODELS_DIR="$tmp/models" VC_TEST_NO_GNOME_BINDINGS=1
+          mkdir -p "$VC_SETTINGS_DIR" "$VC_MODELS_DIR"
+          xvfb-run -a pnpm task bundle-check --user-data-dir="$tmp/user" 2>&1 | tee "$tmp/bundle-check.log"
+          [[ "$(grep -cE 'bundle-check .*: (function|object)$' "$tmp/bundle-check.log")" == 5 ]]
+
+      - name: Work out the new version
+        id: next
+        env:
+          BUMP: ${{ inputs.version_bump }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
+          PRERELEASE_IDENTIFIER: ${{ inputs.prerelease_identifier }}
+        run: |
+          # Works out the next version from package.json (tested in scripts/release/next-version.test.mjs).
+          version="$(node scripts/next-version.mjs "$BUMP" "$RELEASE_TYPE" "$PRERELEASE_IDENTIFIER")"
+          {
+            echo "version=${version}"
+            echo "tag=v${version}"
+            echo "prerelease=$([[ "$version" == *-* ]] && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Summarize the release and check for blockers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.version_bump }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          VERSION: ${{ steps.next.outputs.version }}
+          TAG: ${{ steps.next.outputs.tag }}
+          PRERELEASE: ${{ steps.next.outputs.prerelease }}
+        run: scripts/release/plan.sh
+
+  version:
+    name: Commit and tag ${{ needs.plan.outputs.tag }}
+    needs: plan
+    # Skipped on a dry run: no commit, tag, environment deployment or push at all.
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # No required reviewers: starting the run is the approval. The environment limits releases to the default branch.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      # The one checkout that keeps its credentials: the push below needs them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Bump version
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          # Sets the approved version in the root and apps/desktop package.json (their formatting stays as it is).
+          node scripts/release/set-version.mjs "$VERSION"
+          # Exactly those two files change, nothing else.
+          git diff --stat
+          [[ "$(git diff --name-only | sort | tr '\n' ' ')" == "apps/desktop/package.json package.json " ]]
+          # GitHub's documented identity for the github-actions[bot] account (41898282 is its user id), so the commit
+          # shows up as made by the bot.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json apps/desktop/package.json
+          git commit -m "chore(release): v${VERSION}"
+          git tag -a "v${VERSION}" -m "v${VERSION}"
+
+      - name: Push release commit and tag
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          BRANCH: ${{ github.ref_name }}
+        # Atomic: either both land or neither does. It also fails if the branch moved since the plan, so only the commit
+        # that was reviewed gets released.
+        run: git push --atomic origin "HEAD:refs/heads/${BRANCH}" "refs/tags/${TAG}"
+
+  package:
+    name: Build ${{ needs.plan.outputs.tag }} (${{ matrix.target }})
+    needs: [plan, version]
+    # `version` is skipped on a dry run; in a real run it must have succeeded.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.version.result == 'success' || (inputs.dry_run && needs.version.result == 'skipped')) }}
+    strategy:
+      # One failing target must not cancel the others: their logs show whether it is a platform problem.
+      fail-fast: false
+      matrix:
+        include:
+          # Keep in sync with scripts/release/targets.sh.
+          - target: linux-x86_64
+            os: ubuntu-24.04
+          - target: macos-arm64
+            os: macos-15
+          - target: macos-x86_64
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out ${{ needs.plan.outputs.tag }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # In a dry run the tag was never pushed; use the commit being released.
+          ref: ${{ inputs.dry_run && github.sha || needs.plan.outputs.tag }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Apply the bumped version (dry run only)
+        if: ${{ inputs.dry_run }}
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/release/set-version.mjs "$VERSION"
+
+      - run: pnpm install --frozen-lockfile
+
+      # The smoke test starts the packaged app under a virtual display. dpkg-deb and fpm come with the runner image.
+      - name: Install xvfb
+        if: startsWith(matrix.target, 'linux-')
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends xvfb
+
+      - name: Build, smoke-test and package
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: scripts/release/package.sh
+
+      - name: Keep the installers for the release job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          # A re-run of a failed job may need these again a few days later.
+          retention-days: 7
+          overwrite: true
+
+  # Read-only (the workflow's `contents: read`): this is the only job a dry run reaches after `package`, so a dry run
+  # never holds a write permission.
+  checksums:
+    name: Collect ${{ needs.plan.outputs.tag }}
+    needs: [plan, package]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.package.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out ${{ needs.plan.outputs.tag }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.dry_run && github.sha || needs.plan.outputs.tag }}
+          persist-credentials: false
+
+      - name: Get the installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist/
+          merge-multiple: true
+
+      - name: Write SHA256SUMS
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: scripts/release/collect-files.sh
+
+      # Always kept on the run (dry runs included), so the build can be tried before release.
+      - name: Upload build as a workflow artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: voice-control-${{ needs.plan.outputs.version }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  release:
+    name: Release ${{ needs.plan.outputs.tag }}
+    needs: [plan, checksums]
+    # Never on a dry run. A re-run of a failed `release` job reruns only this job and reuses the artifact above.
+    if: ${{ !cancelled() && !inputs.dry_run && needs.plan.result == 'success' && needs.checksums.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the GitHub Release and upload its files
+    steps:
+      - name: Check out ${{ needs.plan.outputs.tag }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.tag }}
+          persist-credentials: false
+
+      - name: Get the installers and SHA256SUMS
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: voice-control-${{ needs.plan.outputs.version }}
+          path: dist/
+
+      # On a re-run after a failed upload, replaces the files on the existing release.
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+        run: scripts/release/publish.sh

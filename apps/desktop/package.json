@@ -4,11 +4,14 @@
   "private": true,
   "type": "module",
   "productName": "voice-control",
+  "homepage": "https://github.com/ianwijma/voice-control",
   "desktopName": "com.voicecontrol.VoiceControl.desktop",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev -- --ozone-platform=x11 --no-sandbox",
     "build": "electron-vite build",
+    "icon": "node ../../scripts/release/icon.mjs",
+    "dist": "pnpm icon && electron-vite build && electron-builder --publish never",
     "task": "bin/start --dev-task",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json"
@@ -33,9 +36,11 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "@types/node": "catalog:",
     "@types/ws": "catalog:",
     "electron": "catalog:",
+    "electron-builder": "26.18.0",
     "electron-vite": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
