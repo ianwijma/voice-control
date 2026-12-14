@@ -1,0 +1,2 @@
+{"session": "wayland+setter-electron-wayland", "app": "editor", "kind": "paste", "method": "mutter", "status": "fail", "detail": "clipboard by electron-wayland [not visible to xclip]; got '\\ns2 selected text 4711\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n'", "at": "2026-12-14 15:51:56"}
+{"session": "wayland+setter-electron-wayland", "app": "editor", "kind": "type", "method": "mutter", "status": "fail", "detail": "got ' Hllo, wrld  ok'", "at": "2026-12-14 15:51:57"}

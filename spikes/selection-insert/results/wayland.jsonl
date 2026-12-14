@@ -1,0 +1,46 @@
+{"session": "wayland", "app": "editor", "kind": "select", "method": "electron readText (x11/XWayland)", "status": "pass", "detail": "got 's2 selected text 4711'", "at": "2026-12-14 16:00:05"}
+{"session": "wayland", "app": "editor", "kind": "select", "method": "electron readText (wayland)", "status": "fail", "detail": "got ''", "at": "2026-12-14 16:00:06"}
+{"session": "wayland", "app": "editor", "kind": "select", "method": "wl-paste", "status": "pass", "detail": "got 's2 selected text 4711'", "at": "2026-12-14 16:00:06"}
+{"session": "wayland", "app": "editor", "kind": "select", "method": "xclip (XWayland)", "status": "pass", "detail": "got 's2 selected text 4711'", "at": "2026-12-14 16:00:06"}
+{"session": "wayland", "app": "editor", "kind": "select", "method": "Ctrl+C fallback (ctrl+c via mutter)", "status": "pass", "detail": "got 's2 selected text 4711'", "at": "2026-12-14 16:00:07"}
+{"session": "wayland", "app": "editor", "kind": "paste", "method": "mutter", "status": "pass", "detail": "clipboard by electron-x11; got 's2 paste mutter ok'", "at": "2026-12-14 16:00:13"}
+{"session": "wayland", "app": "editor", "kind": "type", "method": "mutter", "status": "fail", "detail": "got ' Hllo, wrld  ok'", "at": "2026-12-14 16:00:15"}
+{"session": "wayland", "app": "editor", "kind": "paste", "method": "xdotool", "status": "fail", "detail": "clipboard by electron-x11; got ''", "at": "2026-12-14 16:00:21"}
+{"session": "wayland", "app": "editor", "kind": "type", "method": "xdotool", "status": "fail", "detail": "got ''", "at": "2026-12-14 16:00:22"}
+{"session": "wayland", "app": "editor", "kind": "paste", "method": "ydotool", "status": "untested", "detail": "no write access to /dev/uinput (root:root 0600); ydotoold cannot start", "at": "2026-12-14 16:00:24"}
+{"session": "wayland", "app": "editor", "kind": "type", "method": "ydotool", "status": "untested", "detail": "no write access to /dev/uinput (root:root 0600); ydotoold cannot start", "at": "2026-12-14 16:00:24"}
+{"session": "wayland", "app": "editor", "kind": "paste", "method": "wtype", "status": "fail", "detail": "wtype error: Compositor does not support the virtual keyboard protocol", "at": "2026-12-14 16:00:27"}
+{"session": "wayland", "app": "editor", "kind": "type", "method": "wtype", "status": "fail", "detail": "wtype error: Compositor does not support the virtual keyboard protocol", "at": "2026-12-14 16:00:27"}
+{"session": "wayland", "app": "browser", "kind": "select", "method": "electron readText (x11/XWayland)", "status": "pass", "detail": "got 's2 selected text 4711'", "at": "2026-12-14 16:00:35"}
+{"session": "wayland", "app": "browser", "kind": "select", "method": "electron readText (wayland)", "status": "fail", "detail": "got ''", "at": "2026-12-14 16:00:35"}
+{"session": "wayland", "app": "browser", "kind": "select", "method": "wl-paste", "status": "pass", "detail": "got 's2 selected text 4711'", "at": "2026-12-14 16:00:35"}
+{"session": "wayland", "app": "browser", "kind": "select", "method": "xclip (XWayland)", "status": "pass", "detail": "got 's2 selected text 4711'", "at": "2026-12-14 16:00:35"}
+{"session": "wayland", "app": "browser", "kind": "select", "method": "Ctrl+C fallback (ctrl+c via mutter)", "status": "pass", "detail": "got 's2 selected text 4711'", "at": "2026-12-14 16:00:36"}
+{"session": "wayland", "app": "browser", "kind": "paste", "method": "mutter", "status": "pass", "detail": "clipboard by electron-x11; got 's2 paste mutter ok'", "at": "2026-12-14 16:00:46"}
+{"session": "wayland", "app": "browser", "kind": "type", "method": "mutter", "status": "fail", "detail": "got ' Hllo, wrld  ok'", "at": "2026-12-14 16:00:48"}
+{"session": "wayland", "app": "browser", "kind": "paste", "method": "xdotool", "status": "fail", "detail": "clipboard by electron-x11; got ''", "at": "2026-12-14 16:00:57"}
+{"session": "wayland", "app": "browser", "kind": "type", "method": "xdotool", "status": "fail", "detail": "got ''", "at": "2026-12-14 16:00:59"}
+{"session": "wayland", "app": "browser", "kind": "paste", "method": "ydotool", "status": "untested", "detail": "no write access to /dev/uinput (root:root 0600); ydotoold cannot start", "at": "2026-12-14 16:01:02"}
+{"session": "wayland", "app": "browser", "kind": "type", "method": "ydotool", "status": "untested", "detail": "no write access to /dev/uinput (root:root 0600); ydotoold cannot start", "at": "2026-12-14 16:01:02"}
+{"session": "wayland", "app": "browser", "kind": "paste", "method": "wtype", "status": "fail", "detail": "wtype error: Compositor does not support the virtual keyboard protocol", "at": "2026-12-14 16:01:04"}
+{"session": "wayland", "app": "browser", "kind": "type", "method": "wtype", "status": "fail", "detail": "wtype error: Compositor does not support the virtual keyboard protocol", "at": "2026-12-14 16:01:04"}
+{"session": "wayland", "app": "terminal", "kind": "select", "method": "electron readText (x11/XWayland)", "status": "pass", "detail": "got '\\ns2 selected text 4711\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n'", "at": "2026-12-14 16:01:10"}
+{"session": "wayland", "app": "terminal", "kind": "select", "method": "electron readText (wayland)", "status": "fail", "detail": "got ''", "at": "2026-12-14 16:01:11"}
+{"session": "wayland", "app": "terminal", "kind": "select", "method": "wl-paste", "status": "pass", "detail": "got '\\ns2 selected text 4711\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n'", "at": "2026-12-14 16:01:11"}
+{"session": "wayland", "app": "terminal", "kind": "select", "method": "xclip (XWayland)", "status": "pass", "detail": "got '\\ns2 selected text 4711\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n'", "at": "2026-12-14 16:01:11"}
+{"session": "wayland", "app": "terminal", "kind": "select", "method": "Ctrl+C fallback (ctrl+shift+c via mutter)", "status": "pass", "detail": "got '\\ns2 selected text 4711\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n'", "at": "2026-12-14 16:01:12"}
+{"session": "wayland", "app": "terminal", "kind": "paste", "method": "mutter", "status": "pass", "detail": "clipboard by electron-x11; got 's2 paste mutter ok'", "at": "2026-12-14 16:01:20"}
+{"session": "wayland", "app": "terminal", "kind": "type", "method": "mutter", "status": "fail", "detail": "got ' Hllo, wrld  ok'", "at": "2026-12-14 16:01:22"}
+{"session": "wayland", "app": "terminal", "kind": "paste", "method": "xdotool", "status": "fail", "detail": "clipboard by electron-x11; got ''", "at": "2026-12-14 16:01:28"}
+{"session": "wayland", "app": "terminal", "kind": "type", "method": "xdotool", "status": "fail", "detail": "got ''", "at": "2026-12-14 16:01:30"}
+{"session": "wayland", "app": "terminal", "kind": "paste", "method": "ydotool", "status": "untested", "detail": "no write access to /dev/uinput (root:root 0600); ydotoold cannot start", "at": "2026-12-14 16:01:32"}
+{"session": "wayland", "app": "terminal", "kind": "type", "method": "ydotool", "status": "untested", "detail": "no write access to /dev/uinput (root:root 0600); ydotoold cannot start", "at": "2026-12-14 16:01:32"}
+{"session": "wayland", "app": "terminal", "kind": "paste", "method": "wtype", "status": "fail", "detail": "wtype error: Compositor does not support the virtual keyboard protocol", "at": "2026-12-14 16:01:34"}
+{"session": "wayland", "app": "terminal", "kind": "type", "method": "wtype", "status": "fail", "detail": "wtype error: Compositor does not support the virtual keyboard protocol", "at": "2026-12-14 16:01:34"}
+{"session": "wayland", "app": "terminal", "kind": "paste", "method": "mutter", "status": "pass", "detail": "clipboard by electron-x11; got 's2 paste mutter ok'", "at": "2026-12-14 16:04:25"}
+{"session": "wayland", "app": "terminal", "kind": "type", "method": "mutter", "status": "fail", "detail": "got ' Hllo, wrld  ok'", "at": "2026-12-14 16:04:28"}
+{"session": "wayland", "app": "browser", "kind": "select", "method": "electron readText (x11/XWayland)", "status": "pass", "detail": "got 's2 selected text 4711'", "at": "2026-12-14 16:05:06"}
+{"session": "wayland", "app": "browser", "kind": "select", "method": "electron readText (wayland)", "status": "fail", "detail": "got ''", "at": "2026-12-14 16:05:07"}
+{"session": "wayland", "app": "browser", "kind": "select", "method": "wl-paste", "status": "pass", "detail": "got 's2 selected text 4711'", "at": "2026-12-14 16:05:07"}
+{"session": "wayland", "app": "browser", "kind": "select", "method": "xclip (XWayland)", "status": "pass", "detail": "got 's2 selected text 4711'", "at": "2026-12-14 16:05:07"}
+{"session": "wayland", "app": "browser", "kind": "select", "method": "Ctrl+C fallback (ctrl+c via mutter)", "status": "pass", "detail": "got 's2 selected text 4711'", "at": "2026-12-14 16:05:08"}

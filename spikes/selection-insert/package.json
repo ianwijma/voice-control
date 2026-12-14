@@ -1,0 +1,9 @@
+{
+  "name": "s2-selection-insert-spike",
+  "private": true,
+  "description": "Throwaway spike S2: Electron clipboard / selection checks",
+  "main": "electron-clip.js",
+  "devDependencies": {
+    "electron": "^45.7.0"
+  }
+}

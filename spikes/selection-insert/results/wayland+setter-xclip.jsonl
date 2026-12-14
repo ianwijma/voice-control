@@ -1,0 +1,2 @@
+{"session": "wayland+setter-xclip", "app": "editor", "kind": "paste", "method": "mutter", "status": "pass", "detail": "clipboard by xclip; got 's2 paste mutter ok'", "at": "2026-12-14 15:52:06"}
+{"session": "wayland+setter-xclip", "app": "editor", "kind": "type", "method": "mutter", "status": "fail", "detail": "got ' Hllo, wrld  ok'", "at": "2026-12-14 15:52:08"}

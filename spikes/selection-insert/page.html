@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>S2SPIKE browser target</title></head>
+<body>
+<p>S2 spike target. Reports focus and textarea value to the local test server.</p>
+<textarea id="t" rows="6" cols="60" autofocus></textarea>
+<script>
+  const ta = document.getElementById('t');
+  ta.value = new URLSearchParams(location.search).get('seed') || '';
+  ta.focus();
+  setInterval(() => {
+    fetch('/report', {
+      method: 'POST',
+      body: JSON.stringify({
+        focus: document.hasFocus() && document.activeElement === ta,
+        value: ta.value,
+      }),
+    }).catch(() => {});
+  }, 150);
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{"session": "wayland+paste-shift+insert", "app": "editor", "kind": "paste", "method": "mutter", "status": "pass", "detail": "clipboard by electron-x11; got 's2 paste mutter ok'", "at": "2026-12-14 16:02:17"}
+{"session": "wayland+paste-shift+insert", "app": "editor", "kind": "type", "method": "mutter", "status": "fail", "detail": "got ' Hllo, wrld  ok'", "at": "2026-12-14 16:02:19"}
+{"session": "wayland+paste-shift+insert", "app": "browser", "kind": "paste", "method": "mutter", "status": "pass", "detail": "clipboard by electron-x11; got 's2 paste mutter ok'", "at": "2026-12-14 16:02:30"}
+{"session": "wayland+paste-shift+insert", "app": "browser", "kind": "type", "method": "mutter", "status": "fail", "detail": "got ' Hllo, wrld  ok'", "at": "2026-12-14 16:02:32"}
+{"session": "wayland+paste-shift+insert", "app": "terminal", "kind": "paste", "method": "mutter", "status": "pass", "detail": "clipboard by electron-x11; got 's2 paste mutter ok'", "at": "2026-12-14 16:03:12"}
+{"session": "wayland+paste-shift+insert", "app": "terminal", "kind": "type", "method": "mutter", "status": "fail", "detail": "got ' Hllo, wrld  ok'", "at": "2026-12-14 16:03:15"}
