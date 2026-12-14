@@ -39,6 +39,7 @@ import { createOrchestrator, type Orchestrator } from './orchestrator'
 import { createHoldShortcut, type HoldShortcut } from './platform/hold'
 import { isExtractedAppImage, needsX11Relaunch, spawnX11Relaunch } from './platform/ozone'
 import { createServices, type Services } from './services'
+import { startedHidden } from './services/autostart'
 import { warmLocalStt } from './services/stt'
 
 const log = (msg: string): void => {
@@ -366,9 +367,23 @@ function start(): void {
       }
       orchestrator?.applySettings(saved)
       warmLocalStt(saved)
+      // Saved either way; a failure shows in the settings status line.
+      await svc.autostart.apply(saved.general.launchAtLogin).catch((err: unknown) => {
+        log(`autostart failed: ${err instanceof Error ? err.message : String(err)}`)
+        throw err
+      })
       return saved
     })
-    if (!isDevTask) void svc.settings.get().then(warmLocalStt, () => {})
+    if (!isDevTask) {
+      void svc.settings.get().then((s) => {
+        warmLocalStt(s)
+        // Installed app: refresh the start entry (e.g. the AppImage moved). Dev runs leave it alone, so a worktree
+        // never repoints the real entry.
+        if (app.isPackaged) {
+          svc.autostart.apply(s.general.launchAtLogin).catch((err: unknown) => log(`autostart failed: ${String(err)}`))
+        }
+      }, () => {})
+    }
     ipcMain.handle(IPC.catalogList, (_e, q: CatalogQuery) => svc.catalog.list(q))
     ipcMain.handle(IPC.keysSet, (_e, r: KeySetRequest) => svc.settings.setKey(r.provider, r.key))
     ipcMain.handle(IPC.keysStatus, () => svc.settings.keyStatus())
@@ -462,7 +477,8 @@ function start(): void {
     }
     for (const id of queued) run(id)
     for (const id of initial) run(id)
-    if (queued.length === 0 && initial.length === 0) showSettings()
+    // Started by the login entry: stay in the tray.
+    if (queued.length === 0 && initial.length === 0 && !startedHidden(process.argv)) showSettings()
   })
 }
 

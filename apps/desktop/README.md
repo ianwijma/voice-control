@@ -7,6 +7,7 @@
 | `pnpm start` | build, then open the app (settings window) |
 | `pnpm start -- --toggle-stt` | from a 2nd shell: toggle the STT overlay (skips the build) |
 | `pnpm start -- --toggle-tts` / `--stop` | same for TTS overlay / hide both |
+| `pnpm start -- --hidden` | open the app in the tray only, no settings window (what "Start at login" runs) |
 | `pnpm task <name>` | build, run one dev task (see Dev tasks) |
 | `pnpm dev` | electron-vite dev server (runs with `--ozone-platform=x11 --no-sandbox`) |
 
