@@ -32,3 +32,6 @@ Append only. Confirmed by the user.
 | 26 | 2026-12-14 | Stopping read-aloud is Esc only. No separate stop shortcut in settings; the short Esc start race on Wayland is accepted. The `stopShortcut` field in the contract stays unused and is not shown in the settings UI. | `docs/decisions.md` |
 | 27 | 2026-12-14 | Chromium sandbox on Ubuntu is fixed with an AppArmor profile for the app (needs sudo, set up at install time). Dev runs may fall back to `--no-sandbox` until then. | `apps/desktop/README.md` |
 | 28 | 2026-12-14 | Lane C talks to Mutter RemoteDesktop through a Node D-Bus library inside the main process. No Python helper, no `gdbus` CLI. | `docs/decisions.md` |
+| 29 | 2026-12-14 | A click on the read-aloud pill does nothing. Pause and resume happen only through the shortcut; the pill only reacts to dragging. Lane A's click-to-pause is removed in the P3 wire-up. | `docs/decisions.md` |
+| 30 | 2026-12-14 | The error state of both pills is the red "!" as built by lane A. No separate design round. | `docs/designs/01-glass/lane-a-comparison.png` |
+| 31 | 2026-12-14 | On Linux without a keyring, API keys are still stored (weak `basic_text` encryption), and settings shows a warning that they are weakly protected on this machine. Added in the P3 wire-up. | `docs/decisions.md` |
