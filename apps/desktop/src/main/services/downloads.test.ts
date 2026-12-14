@@ -127,6 +127,13 @@ const leftovers = (dir: string): string[] => {
 }
 
 describe('downloads service', () => {
+  it('rejects a kind outside stt/tts (no path traversal)', async () => {
+    const svc = make()
+    await expect(svc.start('../../x' as never, PIPER)).rejects.toThrow(/Unknown model kind/)
+    expect(() => svc.modelDir('../x' as never)).toThrow(/Unknown model kind/)
+    expect(hits).toBe(0)
+  })
+
   it('reports absent, downloads with rising progress to 100, ends installed', async () => {
     const svc = make()
     expect(svc.status('tts', PIPER)).toBe('absent')

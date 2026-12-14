@@ -61,7 +61,10 @@ interface Job {
 export function createDownloadsService(deps: DownloadsDeps): DownloadsService {
   const jobs = new Map<string, Job>()
   const throttleMs = deps.throttleMs ?? 100
-  const dir = (kind: ModelKind): string => join(deps.modelsRoot(), kind)
+  const dir = (kind: ModelKind): string => {
+    if (kind !== 'stt' && kind !== 'tts') throw new Error(`Unknown model kind "${String(kind)}"`)
+    return join(deps.modelsRoot(), kind)
+  }
 
   const installed = (kind: ModelKind, id: string): boolean =>
     kind === 'stt'
@@ -75,6 +78,11 @@ export function createDownloadsService(deps: DownloadsDeps): DownloadsService {
   }
 
   function start(kind: ModelKind, id: string): Promise<void> {
+    try {
+      dir(kind)
+    } catch (e) {
+      return Promise.reject(e)
+    }
     const key = archiveKey(kind, id)
     const archive = archiveOf(kind, id)
     const running = jobs.get(key)

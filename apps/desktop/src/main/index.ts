@@ -36,6 +36,7 @@ import type { DevContext, DevTask } from './dev/types'
 import { createOrchestrator, type Orchestrator } from './orchestrator'
 import { createHoldShortcut, type HoldShortcut } from './platform/hold'
 import { createServices, type Services } from './services'
+import { warmLocalStt } from './services/stt'
 
 const log = (msg: string): void => {
   console.log(`[vc] ${msg}`)
@@ -324,8 +325,10 @@ function main(): void {
         win.webContents.send(IPC.settingsChanged, saved)
       }
       orchestrator?.applySettings(saved)
+      warmLocalStt(saved)
       return saved
     })
+    if (!isDevTask) void svc.settings.get().then(warmLocalStt, () => {})
     ipcMain.handle(IPC.catalogList, (_e, q: CatalogQuery) => svc.catalog.list(q))
     ipcMain.handle(IPC.keysSet, (_e, r: KeySetRequest) => svc.settings.setKey(r.provider, r.key))
     ipcMain.handle(IPC.keysStatus, () => svc.settings.keyStatus())

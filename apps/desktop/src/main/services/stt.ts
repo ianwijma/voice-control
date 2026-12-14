@@ -10,6 +10,7 @@ import * as SherpaStt from '@pva/stt-sherpa'
 import { Cause, Effect, Queue, Redacted, Scope, Stream } from 'effect'
 import type { Pcm, SttOptions, SttService, SttSession } from '../../shared/contracts'
 import { localModelDir } from './downloads'
+import { sherpaSttInstalled } from './sherpa-installed'
 
 const FINISH_TIMEOUT_MS = 8000
 
@@ -43,6 +44,15 @@ function sherpaRecogniser(model: string): Promise<SherpaStt.Recogniser> {
 /** Kick the model load early (before the first key press finishes) so the first dictation is not cold. */
 export function warmSherpaStt(model: string): void {
   void sherpaRecogniser(model).catch(() => {})
+}
+
+/** Startup / settings change: warm the model only when local STT is selected and downloaded. Never throws. */
+export function warmLocalStt(s: { stt: { provider: string; model: string } }): void {
+  try {
+    if (s.stt.provider === 'sherpa' && sherpaSttInstalled(s.stt.model)) warmSherpaStt(s.stt.model)
+  } catch (e) {
+    console.log(`[stt] warm failed: ${e instanceof Error ? e.message : String(e)}`)
+  }
 }
 
 function abortError(): Error {
