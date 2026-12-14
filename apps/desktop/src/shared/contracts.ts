@@ -88,6 +88,8 @@ export interface Settings {
       codex: string
     }
   }
+  /** Starred picker items, as `kind:provider:id` (kind = stt | tts | ai). */
+  favourites: string[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -120,6 +122,7 @@ export const DEFAULT_SETTINGS: Settings = {
     reasoning: 'none',
     configDir: { claude: '', codex: '' },
   },
+  favourites: [],
 }
 
 /** Which keys are stored (never the key values themselves). */

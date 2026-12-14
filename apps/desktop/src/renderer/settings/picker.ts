@@ -2,9 +2,32 @@
 // The three pickers (stt, tts, ai) differ only in their PickerConfig.
 import type { CatalogItem, Settings } from '../../shared/contracts'
 import { el, errMsg, gotoBlock, icon } from './dom'
-import { onSync, settings } from './state'
+import { favKey, favProviders, favSet, toggleFav, type PickerKind } from './picker-favourites'
+import { onSync, settings, update } from './state'
 
 export type Row = CatalogItem
+
+/** Rail id of the Favourites group (not a provider). */
+const FAV = 'fav'
+const SVG_NS = 'http://www.w3.org/2000/svg'
+
+/** The design's star outline; `.star.fav` fills it. */
+function starIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  const path = document.createElementNS(SVG_NS, 'path')
+  path.setAttribute('d', 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z')
+  path.setAttribute('stroke-linejoin', 'round')
+  svg.append(path)
+  return svg
+}
+
+function setStarState(btn: HTMLElement, on: boolean): void {
+  btn.classList.toggle('fav', on)
+  btn.setAttribute('aria-pressed', String(on))
+  btn.setAttribute('aria-label', on ? 'Remove from favourites' : 'Add to favourites')
+}
 
 /** Replaces the list when a provider cannot be used (no key, CLI missing). */
 export interface Notice {
@@ -16,6 +39,8 @@ export interface Notice {
 }
 
 export interface PickerConfig {
+  /** Namespace of this picker's favourites. Absent: guessed (wide = ai, "voices" = tts, else stt). */
+  kind?: PickerKind
   wide?: boolean
   searchLabel: string
   /** Rail button text and long name. */
@@ -58,6 +83,12 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
   let requestId = 0
   let lastSig = ''
   let scrollToCurrent = false
+  const kind: PickerKind = cfg.kind ?? (cfg.wide ? 'ai' : /voice/i.test(cfg.searchLabel) ? 'tts' : 'stt')
+  /** This picker's starred keys; a Set so toggling and row rendering are O(1). */
+  let favs = favSet(settings().favourites, kind)
+  /** Rows per provider seen so far (the Favourites group lists rows of several providers). */
+  const cache = new Map<string, Row[]>()
+  let favFailed = ''
 
   const badge = el('span', { class: 'badge' })
   const grow = el('span', { class: 'grow' })
@@ -101,7 +132,27 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
   }
 
   function renderRail(): void {
+    const favBtn = el(
+      'button',
+      {
+        type: 'button',
+        role: 'tab',
+        'data-r': FAV,
+        title: 'Favourites',
+        'aria-label': 'Favourites',
+        'aria-selected': String(rail === FAV),
+      },
+      starIcon(),
+    )
+    favBtn.addEventListener('click', () => {
+      rail = FAV
+      query = ''
+      search.value = ''
+      rows = []
+      void reload(false)
+    })
     railEl.replaceChildren(
+      favBtn,
       ...railIds().map((id) => {
         const bad = cfg.notice(id) !== null
         const b = el(
@@ -148,10 +199,19 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
       text,
       cur ? icon('tick', 'tick') : null,
     )
+    const key = favKey(kind, row.provider, row.id)
+    const star = el('button', { class: 'star', type: 'button' }, starIcon())
+    setStarState(star, favs.has(key))
+    star.addEventListener('click', (e) => {
+      e.stopPropagation() // a star click must not also select the row
+      toggle(key)
+    })
+    item.dataset['fav'] = key
+    item.append(star)
     const choose = (): void => cfg.select(row)
     item.addEventListener('click', choose)
     item.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
+      if (e.target === item && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault()
         choose()
       }
@@ -159,7 +219,69 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
     return item
   }
 
+  /** Starred rows of every provider loaded so far, in rail order. */
+  function favRows(): Row[] {
+    const out: Row[] = []
+    for (const p of railIds()) {
+      if (cfg.notice(p) !== null) continue // no key / CLI missing: cannot be used now
+      for (const r of cache.get(p) ?? []) if (favs.has(favKey(kind, r.provider, r.id))) out.push(r)
+    }
+    return out
+  }
+
+  function toggle(key: string): void {
+    update((s) => {
+      s.favourites = toggleFav(s.favourites, key)
+    })
+  }
+
+  /** Follow `Settings.favourites` (own toggle or another window). Patches stars in place; no list rebuild. */
+  function syncFavs(list: readonly string[]): void {
+    const next = favSet(list, kind)
+    if (next.size === favs.size && [...next].every((k) => favs.has(k))) return
+    favs = next
+    if (rail === FAV) {
+      rows = favRows()
+      renderList()
+    } else {
+      for (const star of body.querySelectorAll<HTMLElement>('.item > .star')) {
+        const key = (star.parentElement as HTMLElement).dataset['fav'] ?? ''
+        if (favs.has(key) !== star.classList.contains('fav')) setStarState(star, favs.has(key))
+      }
+    }
+  }
+
+  function renderFavList(): void {
+    const q = query.trim().toLowerCase()
+    const shown = rows.filter((r) => !q || `${r.name} ${r.meta ?? ''}`.toLowerCase().includes(q))
+    const kids: HTMLElement[] = [el('div', { class: 'hint', text: 'Your favourites' })]
+    if (shown.length > 0) kids.push(...shown.map(rowEl))
+    else if (status === 'loading') kids.push(el('div', { class: 'hint', text: 'Loading...' }))
+    else if (rows.length === 0)
+      kids.push(
+        el('div', {
+          class: 'hint',
+          style: 'margin-top:18px',
+          text: 'No favourites yet. Star an item to pin it here.',
+        }),
+      )
+    else kids.push(el('div', { class: 'hint', text: `Nothing matches "${query}".` }))
+    if (favFailed) kids.push(el('div', { class: 'hint err', role: 'alert', text: favFailed }))
+    const focused = document.activeElement
+    const focusKey = focused instanceof HTMLElement && body.contains(focused) ? focused.dataset['key'] : undefined
+    body.replaceChildren(...kids)
+    if (focusKey !== undefined) {
+      const again = [...body.querySelectorAll<HTMLElement>('.item')].find((i) => i.dataset['key'] === focusKey)
+      again?.focus({ preventScroll: true })
+    }
+    scrollCurrent()
+  }
+
   function renderList(): void {
+    if (rail === FAV) {
+      renderFavList()
+      return
+    }
     const notice = cfg.notice(rail)
     if (notice) {
       const kids: (HTMLElement | null)[] = [
@@ -214,7 +336,9 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
   }
 
   function renderSide(): void {
-    const content = cfg.side?.(rail, () => void reload(false)) ?? null
+    // Favourites has no provider of its own: the side panel follows the selected provider (as in the design).
+    const provider = rail === FAV ? cfg.currentProvider(settings()) : rail
+    const content = cfg.side?.(provider, () => void reload(false)) ?? null
     side.hidden = content === null
     side.replaceChildren(...(content ? [content] : []))
   }
@@ -238,8 +362,28 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
     refreshBtn.textContent = 'Loading...'
     render()
     try {
+      if (rail === FAV) {
+        // Only providers that hold a favourite are loaded; the others stay untouched.
+        favFailed = ''
+        const want = [...favProviders(favs, kind)].filter((p) => cfg.notice(p) === null && (refresh || !cache.has(p)))
+        const results = await Promise.allSettled(want.map((p) => cfg.load(p, refresh)))
+        if (id !== requestId) return
+        const failed: string[] = []
+        results.forEach((r, i) => {
+          if (r.status === 'fulfilled') cache.set(want[i] as string, r.value)
+          else failed.push(`${cfg.name(want[i] as string)}: ${errMsg(r.reason)}`)
+        })
+        if (failed.length > 0) favFailed = `Could not load: ${failed.join('; ')}`
+        rows = favRows()
+        status = 'ready'
+        refreshBtn.disabled = false
+        refreshBtn.textContent = 'Refresh'
+        render()
+        return
+      }
       const next = await cfg.load(rail, refresh)
       if (id !== requestId) return
+      cache.set(rail, next)
       rows = next
       status = 'ready'
       scrollToCurrent = true
@@ -288,10 +432,12 @@ export function createPicker(cfg: PickerConfig, startOpen: boolean): Picker {
 
   onSync((s) => {
     const cur = cfg.currentProvider(s)
+    syncFavs(s.favourites)
     if (cur !== lastCurrent) {
-      // Provider changed from outside (another window): follow it.
+      // Provider changed from outside (another window), or by choosing a row in Favourites: follow it,
+      // except that the Favourites group stays open.
       lastCurrent = cur
-      if (rail !== cur) {
+      if (rail !== cur && rail !== FAV) {
         rail = cur
         rows = []
         void reload(false)
