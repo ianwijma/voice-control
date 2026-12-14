@@ -40,3 +40,5 @@ Append only. Confirmed by the user.
 | 34 | 2026-12-14 | Codex reasoning "None" stays as built: listed per model only after one successful run, so the first run uses Low. No hardcoded list, no probing. | `apps/desktop/src/main/services/cleanup-codex.ts` |
 | 35 | 2026-12-14 | Codex reasoning levels `max` and `ultra` are left out of settings. No contract change. | `docs/decisions.md` |
 | 36 | 2026-12-14 | Default Codex model for clean-up is `gpt-6-luna`. | `apps/desktop/src/main/services/cleanup-codex.ts` |
+| 37 | 2026-12-14 | Default dictation shortcut is Ctrl+Shift+A (Ctrl+Alt+D clashes with GNOME's show-desktop). | `apps/desktop/src/shared/contracts.ts` |
+| 38 | 2026-12-14 | When AI clean-up fails, the raw transcript is still inserted and the pill briefly shows the error state, so the user knows it was not cleaned. | `apps/desktop/src/main/index.ts` |

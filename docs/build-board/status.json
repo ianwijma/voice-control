@@ -21,12 +21,12 @@
     { "id": "E", "phase": "P2", "title": "Lane E: Read-aloud", "status": "done", "note": "Proven from logs, not by ear. Speed setting not wired yet", "pr": "https://github.com/ianwijma/voice-control/pull/9", "updated": "2026-12-14" },
     { "id": "F", "phase": "P2", "title": "Lane F: Catalog + store", "status": "done", "note": "All lists print with real keys. Codex list fills in with lane G", "pr": "https://github.com/ianwijma/voice-control/pull/11", "updated": "2026-12-14" },
     { "id": "G", "phase": "P2", "title": "Lane G: Codex clean-up", "status": "done", "note": "Works, 8 models. Slower than Claude: 3.4-5.3 s per clean-up", "pr": "https://github.com/ianwijma/voice-control/pull/15", "updated": "2026-12-14" },
-    { "id": "P3", "phase": "P3", "title": "Wire-up = MVP", "status": "in-progress", "note": "", "pr": "", "updated": "2026-12-14" },
-    { "id": "V0", "phase": "P4", "title": "Type as you go", "status": "todo", "note": "Needed: the S2 type check failed", "pr": "", "updated": "2026-12-14" },
-    { "id": "V2", "phase": "P4", "title": "ElevenLabs", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "P3", "phase": "P3", "title": "Wire-up = MVP", "status": "done", "note": "Automated Wayland smoke passed. Manual checks open: docs/mvp-smoke.md", "pr": "https://github.com/ianwijma/voice-control/pull/18", "updated": "2026-12-14" },
+    { "id": "V0", "phase": "P4", "title": "Type as you go", "status": "in-progress", "note": "Needed: the S2 type check failed", "pr": "", "updated": "2026-12-14" },
+    { "id": "V2", "phase": "P4", "title": "ElevenLabs", "status": "in-progress", "note": "", "pr": "", "updated": "2026-12-14" },
     { "id": "V3", "phase": "P4", "title": "Local sherpa STT/TTS", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
     { "id": "V4", "phase": "P4", "title": "macOS voice", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
-    { "id": "V5", "phase": "P4", "title": "Favourites", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" },
+    { "id": "V5", "phase": "P4", "title": "Favourites", "status": "in-progress", "note": "", "pr": "", "updated": "2026-12-14" },
     { "id": "V6", "phase": "P4", "title": "Hold-to-talk", "status": "todo", "note": "", "pr": "", "updated": "2026-12-14" }
   ]
 }
