@@ -19,7 +19,14 @@ if [ ! -f "$APP_DIR/out/main/index.js" ]; then
 fi
 
 # Real Electron binary (not the node shim in .bin): faster start, direct signals.
+# electron 45 has no install script: `require("electron")` downloads the binary on first use and prints a status line
+# to stdout. Do that first with all output on stderr, so only the path is captured below.
+(cd "$APP_DIR" && node -e 'require("electron")') >&2
 ELECTRON="$(cd "$APP_DIR" && node -e 'console.log(require("electron"))')"
+if [ ! -f "$ELECTRON" ] || [ ! -x "$ELECTRON" ]; then
+  echo "[vc] Electron binary missing: ${ELECTRON}; run: pnpm --filter @voice-control/desktop exec install-electron" >&2
+  exit 1
+fi
 flags=()
 
 # Linux: is the Chromium sandbox usable here? Any one of three rules is enough.

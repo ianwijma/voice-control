@@ -125,6 +125,14 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # electron 45 has no postinstall script any more: the binary is downloaded on the first `require("electron")`,
+      # which prints a status line on stdout. Download it here, on purpose, and fail if it is not there afterwards.
+      - name: Install the Electron binary
+        working-directory: apps/desktop
+        run: |
+          pnpm exec install-electron
+          node -e 'const fs = require("node:fs"); const p = require("electron"); fs.accessSync(p, fs.constants.X_OK); console.error("electron binary: " + p)' >&2
+
       - name: Run Node tests (version scripts)
         run: pnpm test:release
 
@@ -260,7 +268,18 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # The smoke test starts the packaged app under a virtual display. dpkg-deb and fpm come with the runner image.
+      # electron 45 has no postinstall script any more: the binary is downloaded on the first `require("electron")`,
+      # which prints a status line on stdout. Download it here, on purpose, and fail if it is not there afterwards.
+      # (electron-builder fetches its own Electron zip for packaging and does not need this binary; this keeps every job
+      # on the same, checked setup.)
+      - name: Install the Electron binary
+        working-directory: apps/desktop
+        run: |
+          pnpm exec install-electron
+          node -e 'const fs = require("node:fs"); const p = require("electron"); fs.accessSync(p, fs.constants.X_OK); console.error("electron binary: " + p)' >&2
+
+      # The smoke test starts the packaged app under a virtual display. dpkg-deb (smoke checks) is on the runner
+      # image; electron-builder downloads its own fpm and AppImage tooling.
       - name: Install xvfb
         if: startsWith(matrix.target, 'linux-')
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends xvfb
