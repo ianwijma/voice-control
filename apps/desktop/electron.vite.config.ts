@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
+import { Resvg } from '@resvg/resvg-js'
 import { defineConfig } from 'electron-vite'
 
 // Plain-JavaScript helpers the sherpa packages start at runtime (a worker thread, a forked child). They are not
@@ -32,9 +33,32 @@ const copySherpaHelpers = {
   },
 }
 
+// The project icon (assets/icon.svg) for the tray and the window, rendered at build time and inlined as PNG data URLs:
+// `import icons from 'virtual:app-icons'` gives { 16: 'data:image/png;base64,...', ... }. No PNG file to ship or commit.
+const iconSvg = resolve(__dirname, '../../assets/icon.svg')
+const APP_ICON_SIZES = [16, 32, 48, 256]
+const appIcons = {
+  name: 'app-icons',
+  resolveId(id: string) {
+    return id === 'virtual:app-icons' ? '\0virtual:app-icons' : null
+  },
+  load(this: { addWatchFile(id: string): void }, id: string) {
+    if (id !== '\0virtual:app-icons') return null
+    this.addWatchFile(iconSvg)
+    const svg = readFileSync(iconSvg)
+    const urls = Object.fromEntries(
+      APP_ICON_SIZES.map((size) => {
+        const png = new Resvg(svg, { fitTo: { mode: 'width', value: size } }).render().asPng()
+        return [size, `data:image/png;base64,${png.toString('base64')}`]
+      }),
+    )
+    return `export default ${JSON.stringify(urls)}`
+  },
+}
+
 export default defineConfig({
   main: {
-    plugins: [copySherpaHelpers],
+    plugins: [copySherpaHelpers, appIcons],
     build: {
       // Third-party deps stay external (resolved from node_modules at runtime).
       // @pva/* export raw .ts sources, so they must be bundled.

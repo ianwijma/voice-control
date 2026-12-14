@@ -48,6 +48,9 @@ linux:
     - target: AppImage
       arch: [x64]
   category: Utility;Accessibility
+  # One PNG per hicolor size (scripts/release/icon.mjs). The single 1024x1024 build/icon.png would be installed as
+  # hicolor/1024x1024, which the icon theme does not list: no app icon.
+  icon: build/icons
   # Electron derives the Wayland app_id / X11 WM_CLASS from `desktopName` in package.json
   # (com.voicecontrol.VoiceControl.desktop). This also names the installed .desktop file after it, and the hold-to-talk
   # portal and GNOME shortcuts depend on that id.
