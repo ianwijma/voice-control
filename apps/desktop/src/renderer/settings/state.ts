@@ -24,6 +24,7 @@ function normalise(s: Settings): Settings {
       ...s.ai,
       configDir: { ...DEFAULT_SETTINGS.ai.configDir, ...s.ai?.configDir },
     },
+    favourites: Array.isArray(s.favourites) ? s.favourites.filter((k) => typeof k === 'string') : [],
   }
 }
 

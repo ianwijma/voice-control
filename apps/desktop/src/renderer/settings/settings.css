@@ -756,6 +756,16 @@ textarea.field {
 .rail button:hover {
   background: rgba(255, 255, 255, 0.1);
 }
+.rail button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.rail button[data-r='fav'][aria-selected='true'] svg {
+  fill: currentColor;
+}
 .rail button[aria-selected='true'] {
   color: var(--ui);
   background: color-mix(in srgb, var(--ui) 16%, transparent);
@@ -835,6 +845,35 @@ textarea.field {
 .item.cur {
   background: rgba(255, 255, 255, 0.09);
   box-shadow: 0 0 0 1px var(--edge-soft) inset;
+}
+.star {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.star:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.star svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 1.7;
+  transition:
+    fill 0.15s,
+    stroke 0.15s;
+}
+.star.fav svg {
+  fill: var(--star);
+  stroke: var(--star);
 }
 .item.dim {
   cursor: default;
