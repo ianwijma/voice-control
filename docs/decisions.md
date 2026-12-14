@@ -35,3 +35,8 @@ Append only. Confirmed by the user.
 | 29 | 2026-12-14 | A click on the read-aloud pill does nothing. Pause and resume happen only through the shortcut; the pill only reacts to dragging. Lane A's click-to-pause is removed in the P3 wire-up. | `docs/decisions.md` |
 | 30 | 2026-12-14 | The error state of both pills is the red "!" as built by lane A. No separate design round. | `docs/designs/01-glass/lane-a-comparison.png` |
 | 31 | 2026-12-14 | On Linux without a keyring, API keys are still stored (weak `basic_text` encryption), and settings shows a warning that they are weakly protected on this machine. Added in the P3 wire-up. | `docs/decisions.md` |
+| 32 | 2026-12-14 | Settings shows "Hold to talk" and "Type as you go" disabled with a "coming later" hint until they are built (V6, V0). | `apps/desktop/src/renderer/settings/` |
+| 33 | 2026-12-14 | Codex clean-up uses the normal Codex login and home. The global `AGENTS.md` still reaches the model; the clean-up prompt tells it to ignore it. No isolated `CODEX_HOME`. | `apps/desktop/src/main/services/cleanup-codex.ts` |
+| 34 | 2026-12-14 | Codex reasoning "None" stays as built: listed per model only after one successful run, so the first run uses Low. No hardcoded list, no probing. | `apps/desktop/src/main/services/cleanup-codex.ts` |
+| 35 | 2026-12-14 | Codex reasoning levels `max` and `ultra` are left out of settings. No contract change. | `docs/decisions.md` |
+| 36 | 2026-12-14 | Default Codex model for clean-up is `gpt-6-luna`. | `apps/desktop/src/main/services/cleanup-codex.ts` |
