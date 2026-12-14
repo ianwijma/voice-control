@@ -1,0 +1,66 @@
+style dark
+s 900 600
+b 0 0 900 600
+b 0 0 900 40 .f
+t 16 11 Voice Control - Settings .b
+list 0 40 200 240 Speech-to-text | Text clean-up | *Text-to-speech | AI model
+
+b 0 140 200 190 .blue
+b 0 140 8 190 .f .blue
+h 230 60 Text-to-speech
+t 230 108 Voice .b
+b 230 130 560 174 .r8 .blue
+chip 240 138 282 166 Ca
+t 292 144 Cartesia .b
+t 366 144 Sample voice 1
+ico 528 142 548 162 chevron
+
+# popover
+b 230 184 870 524 .r12
+l 280 184 280 524
+l 650 184 650 524
+
+# rail
+ico 242 198 268 224 star
+b 234 240 278 276 PC
+b 234 286 278 322 Mac
+b 230 332 234 368 .f .blue
+b 236 332 278 368 Ca .blue
+b 234 378 278 414 EL
+o 266 383 274 391 .f .red
+
+# list column
+in 292 194 470 234 Search all voices...
+btn 478 194 552 234 Refresh .s
+l 292 242 552 242
+n 292 250 Speech model
+sel 292 268 470 300 sonic-3.6
+l 292 310 552 310
+b 284 318 288 378 .f .blue
+t 296 326 Sample voice 1 .b
+ico 440 326 458 344 check .green
+n 296 350 English US / female / fast
+btn 486 324 542 356 Play .s
+ico 548 330 566 348 star .orange
+t 296 386 Sample voice 2 .b
+n 296 410 English GB / male / natural
+btn 486 384 542 416 Play .s
+ico 548 390 566 408 star
+t 296 446 Sample voice 3 .b
+n 296 470 Dutch NL / female / fast
+btn 486 444 542 476 Play .s
+ico 548 450 566 468 star
+
+# preview column
+t 664 196 Preview text .b
+btn 794 192 858 224 Reset .s
+b 662 236 858 420
+t 672 246 Hi, I'm your assistant. .12
+t 672 264 It's twelve degrees and .12
+t 672 282 cloudy, and you have two .12
+t 672 300 meetings this afternoon. .12
+n 662 430 Press Play on a voice
+n 662 448 to hear this text.
+
+n 230 534 Rail: Favourites, On this machine (Piper / Kokoro), macOS voice (Mac only), Cartesia, ElevenLabs. Red dot = problem.
+n 230 554 The model dropdown only appears for hosted providers. Local providers have none.

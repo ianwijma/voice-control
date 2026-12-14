@@ -1,0 +1,39 @@
+style dark
+s 900 720
+b 0 0 900 720
+b 0 0 900 40 .f
+t 16 11 Voice Control - Settings .b
+list 0 40 200 240 *Speech-to-text | Text clean-up | Text-to-speech | AI model
+
+b 0 40 200 90 .blue
+b 0 40 8 90 .f .blue
+h 230 60 Speech-to-text
+t 230 108 Speech recognition .b
+b 230 130 560 174 .r8
+chip 240 138 282 166 Dg
+t 292 144 Deepgram .b
+t 392 144 flux-general-en
+ico 528 142 548 162 chevron
+n 230 182 One picker for provider and model. Click to open it (next image).
+
+t 230 222 Provider keys .b
+chip 230 248 400 276 Deepgram: key set .green
+btn 230 288 360 332 Manage keys .s
+n 372 304 Parakeet v2 (local) needs no key.
+
+t 230 376 Global shortcut .b
+in 230 400 450 444 Ctrl + Alt + D
+btn 460 400 580 444 Record .s
+btn 590 400 670 444 Clear .s
+n 230 452 Click Record, then press the key combination. Works in any app.
+
+t 230 492 Dictation mode .b
+radio 230 516 500 546 Press to toggle (default) .on
+radio 520 516 720 546 Hold to talk
+n 230 554 Toggle: press once to start, again to stop. Hold: speak while the keys are down.
+
+t 230 592 Overlay colour .b
+b 230 616 274 660 .f .blue
+sel 284 616 560 660 Blue (default)
+btn 570 616 670 660 Pick .s
+n 230 668 Accent of the speech-to-text pill.

@@ -1,0 +1,35 @@
+style dark
+s 900 470
+b 0 0 900 470
+b 0 0 900 40 .f
+t 16 11 Voice Control - Settings .b
+list 0 40 200 240 Speech-to-text | Text clean-up | Text-to-speech | *AI model
+
+b 0 190 200 240 .blue
+b 0 190 8 240 .f .blue
+h 230 60 AI model
+n 230 98 Local CLIs used for text clean-up. No API key needed here: each CLI is already signed in.
+
+t 230 132 Local CLIs .b
+t 230 170 Claude .b
+in 296 154 496 198 ~/.claude-work
+btn 504 154 584 198 Browse .s
+chip 594 158 704 194 Detected .green
+btn 714 154 814 198 Re-check .s
+
+t 230 226 Codex .b
+in 296 210 496 254 ~/.codex-work
+btn 504 210 584 254 Browse .s
+chip 594 214 704 250 Not found .red
+btn 714 210 814 254 Re-check .s
+n 230 264 The model list is loaded from each CLI using this folder.
+n 230 284 Folder is optional. Use it when you have more than one Claude or Codex setup.
+
+t 230 324 Model .b
+b 230 346 640 390 .r8
+chip 240 354 282 382 Cl
+t 292 360 Claude .b
+t 360 360 Haiku 5.5
+t 450 360 No reasoning
+ico 608 358 628 378 chevron
+n 230 398 One picker for CLI, model and reasoning level. Click to open it (next image).

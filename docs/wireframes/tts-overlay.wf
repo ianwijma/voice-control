@@ -1,0 +1,85 @@
+style dark
+s 780 390
+h 30 14 Text-to-speech overlay
+n 30 48 Same shape, size and style as the STT overlay. Only the accent changes. Accent B (orange).
+chip 600 16 750 44 Accent B: orange .f .orange
+
+# drag-handle outlines
+b 24 62 246 138 .d .gray .r36
+b 274 62 496 138 .d .gray .r36
+b 524 62 746 138 .d .gray .r36
+
+# pill 1: speaking
+b 30 68 240 132 .r32
+b 67 91 73 97 .f .orange
+b 77 90 83 98 .f .orange
+b 87 87 93 101 .f .orange
+b 97 83 103 105 .f .orange
+b 107 78 113 110 .f .orange
+b 117 74 123 114 .f .orange
+b 127 80 133 108 .f .orange
+b 137 76 143 112 .f .orange
+b 147 84 153 104 .f .orange
+b 157 87 163 101 .f .orange
+b 167 89 173 99 .f .orange
+b 177 90 183 98 .f .orange
+b 187 91 193 97 .f .orange
+b 197 91 203 97 .f .orange
+b 207 92 213 96 .f .orange
+prog 70 120 200 126 .p40 .orange
+
+# pill 2: paused (bars frozen and grey)
+b 280 68 490 132 .r32
+b 317 91 323 97 .f .gray
+b 327 90 333 98 .f .gray
+b 337 87 343 101 .f .gray
+b 347 83 353 105 .f .gray
+b 357 78 363 110 .f .gray
+b 378 80 388 108 .f .orange
+b 396 80 406 108 .f .orange
+b 417 89 423 99 .f .gray
+b 427 90 433 98 .f .gray
+b 437 91 443 97 .f .gray
+b 447 91 453 97 .f .gray
+b 457 92 463 96 .f .gray
+prog 320 120 450 126 .p40 .orange
+
+# pill 3: finished (flat line, bar full)
+b 530 68 740 132 .r32
+b 567 92 573 96 .f .orange
+b 577 92 583 96 .f .orange
+b 587 92 593 96 .f .orange
+b 597 92 603 96 .f .orange
+b 607 92 613 96 .f .orange
+b 617 92 623 96 .f .orange
+b 627 92 633 96 .f .orange
+b 637 92 643 96 .f .orange
+b 647 92 653 96 .f .orange
+b 657 92 663 96 .f .orange
+b 667 92 673 96 .f .orange
+b 677 92 683 96 .f .orange
+b 687 92 693 96 .f .orange
+b 697 92 703 96 .f .orange
+b 707 92 713 96 .f .orange
+prog 570 120 700 126 .p100 .orange
+
+t 30 150 1  Speaking .b
+n 30 172 Bars follow the AI voice.
+n 30 190 Thin bar fills as text is read.
+t 280 150 2  Paused .b
+n 280 172 Pause icon, bars freeze grey.
+n 280 190 Progress bar stays where it was.
+t 530 150 3  Finished .b
+n 530 172 Flat line, bar full.
+n 530 190 Pill fades out after about 1 s.
+
+n 30 226 Whole pill is a drag handle (dashed outline). Progress bar sits on the bottom edge, inside the pill. .orange
+n 30 250 While speaking: press the shortcut again = pause / resume. Esc = stop. .orange
+
+h 30 282 Flow
+b 30 316 250 360 Highlight text anywhere
+b 280 316 500 360 Press TTS shortcut
+b 530 316 750 360 Speech starts in pill .orange
+a 250 338 280 338 .orange
+a 500 338 530 338 .orange
+n 30 368 Works in any app. The text is not copied by hand and the app window need not be focused.

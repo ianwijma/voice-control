@@ -1,0 +1,47 @@
+style dark
+s 900 600
+b 0 0 900 600
+b 0 0 900 40 .f
+t 16 11 Voice Control - Settings .b
+list 0 40 200 240 *Speech-to-text | Text clean-up | Text-to-speech | AI model
+
+b 0 40 200 90 .blue
+b 0 40 8 90 .f .blue
+h 230 60 Speech-to-text
+t 230 108 Speech recognition .b
+b 230 130 560 174 .r8 .blue
+chip 240 138 282 166 Dg
+t 292 144 Deepgram .b
+t 392 144 flux-general-en
+ico 528 142 548 162 chevron
+
+# popover
+b 230 184 870 524 .r12
+l 280 184 280 524
+l 650 184 650 524
+
+# rail: On this machine active
+ico 242 198 268 224 star
+b 230 240 234 276 .f .blue
+b 236 240 278 276 PC .blue
+b 234 286 278 322 Dg
+
+# model list column: Parakeet v2 downloading
+in 292 194 470 234 Search models...
+btn 478 194 552 234 Refresh .s
+l 292 242 552 242
+t 296 258 Parakeet v2 .b
+prog 296 284 480 290 .p60 .blue
+n 296 296 Downloading 60%
+n 486 260 Cancel
+n 296 330 Not installed: Get button. Installed: check mark.
+
+# test column
+t 664 196 Test: say something .b
+btn 664 224 858 260 Start test .s
+b 662 272 858 420
+t 672 282 Transcript appears here. .12
+n 662 430 Parakeet v2 is not installed
+n 662 448 yet. Download it to test.
+
+n 230 534 Local model: no API key needed. Runs on this machine.

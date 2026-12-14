@@ -1,0 +1,73 @@
+style dark
+s 780 310
+h 30 14 Speech-to-text overlay
+n 30 48 Frameless, always on top, about 220 x 64. Accent A (blue/teal). Same pill in 3 states.
+chip 600 16 750 44 Accent A: blue/teal .f .blue
+
+# drag-handle outlines (whole window)
+b 24 62 246 138 .d .gray .r36
+b 274 62 496 138 .d .gray .r36
+b 524 62 746 138 .d .gray .r36
+
+# pill 1: listening (thin soft bars, subtle border)
+b 30 68 240 132 .r32 .gray
+b 53 98 56 102 .f .blue
+b 58 98 61 102 .f .blue
+b 63 97 66 103 .f .blue
+b 68 97 71 103 .f .blue
+b 73 96 76 104 .f .blue
+b 78 95 81 105 .f .blue
+b 83 96 86 104 .f .blue
+b 88 94 91 106 .f .blue
+b 93 92 96 108 .f .blue
+b 98 93 101 107 .f .blue
+b 103 89 106 111 .f .blue
+b 108 87 111 113 .f .blue
+b 113 88 116 112 .f .blue
+b 118 83 121 117 .f .blue
+b 123 85 126 115 .f .blue
+b 128 80 131 120 .f .blue
+b 133 78 136 122 .f .blue
+b 138 81 141 119 .f .blue
+b 143 79 146 121 .f .blue
+b 148 85 151 115 .f .blue
+b 153 84 156 116 .f .blue
+b 158 89 161 111 .f .blue
+b 163 88 166 112 .f .blue
+b 168 91 171 109 .f .blue
+b 173 92 176 108 .f .blue
+b 178 94 181 106 .f .blue
+b 183 94 186 106 .f .blue
+b 188 96 191 104 .f .blue
+b 193 96 196 104 .f .blue
+b 198 97 201 103 .f .blue
+b 203 97 206 103 .f .blue
+b 208 98 211 102 .f .blue
+b 213 98 216 102 .f .blue
+
+# pill 2: processing (three dots)
+b 280 68 490 132 .r32 .gray
+o 358 95 368 105 .f .blue
+o 385 95 395 105 .f .blue
+o 412 95 422 105 .f .blue
+
+# pill 3: done (check mark)
+b 530 68 740 132 .r32 .gray
+l 622 100 636 112 .blue
+l 623 100 637 112 .blue
+l 636 112 662 88 .blue
+l 637 112 663 88 .blue
+
+t 30 150 1  Listening .b
+n 30 172 Live bars follow the mic level.
+n 30 190 Shortcut pressed, user speaks.
+t 280 150 2  Processing .b
+n 280 172 Three dots pulse.
+n 280 190 AI is cleaning up the text.
+t 530 150 3  Done .b
+n 530 172 Check mark, about 1 s.
+n 530 190 Text inserted, then pill fades out.
+
+n 30 232 Dashed outline = whole window is the drag handle (click and drag anywhere to move it). .orange
+n 30 256 Nothing else in the window: no buttons, no text, no title bar.
+n 30 280 Flow: listening, processing, done. If clean-up is off, skip step 2.

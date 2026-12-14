@@ -1,0 +1,41 @@
+style dark
+s 900 700
+b 0 0 900 700
+b 0 0 900 40 .f
+t 16 11 Voice Control - Settings .b
+list 0 40 200 240 Speech-to-text | Text clean-up | *Text-to-speech | AI model
+
+b 0 140 200 190 .blue
+b 0 140 8 190 .f .blue
+h 230 60 Text-to-speech
+t 230 108 Voice .b
+b 230 130 560 174 .r8
+chip 240 138 282 166 Ca
+t 292 144 Cartesia .b
+t 366 144 Sample voice 1
+ico 528 142 548 162 chevron
+n 230 182 One picker for provider, model and voice. Click to open it (next image).
+
+t 230 222 Provider keys .b
+chip 230 248 380 276 Cartesia: key set .green
+chip 390 248 580 276 ElevenLabs: no key yet .red
+btn 230 288 360 332 Manage keys .s
+n 372 304 Piper / Kokoro and macOS voice need no key.
+
+t 230 356 Speed
+slider 230 384 520 392 .p50
+t 540 374 1.0x
+n 230 400 0.5x to 2.0x
+
+t 230 440 Global shortcut .b
+in 230 464 450 508 Ctrl + Alt + S
+btn 460 464 580 508 Record .s
+btn 590 464 670 508 Clear .s
+n 230 516 Click Record, then press the key combination. Works in any app.
+n 230 536 While speaking: shortcut again = pause / resume. Esc = stop.
+
+t 230 576 Overlay colour .b
+b 230 600 274 644 .f .orange
+sel 284 600 560 644 Amber (default)
+btn 570 600 670 644 Pick .s
+n 230 652 Accent of the text-to-speech pill.

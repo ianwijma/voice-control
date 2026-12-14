@@ -1,0 +1,59 @@
+style dark
+s 900 600
+b 0 0 900 600
+b 0 0 900 40 .f
+t 16 11 Voice Control - Settings .b
+list 0 40 200 240 Speech-to-text | Text clean-up | Text-to-speech | *AI model
+
+b 0 190 200 240 .blue
+b 0 190 8 240 .f .blue
+h 230 60 AI model
+t 230 108 Model .b
+b 230 130 640 174 .r8 .blue
+chip 240 138 282 166 Cl
+t 292 144 Claude .b
+t 360 144 Haiku 5.5
+t 450 144 No reasoning
+ico 608 142 628 162 chevron
+
+# popover
+b 230 184 870 520 .r12
+l 280 184 280 520
+l 560 184 560 520
+
+# rail
+ico 242 198 268 224 star
+b 230 240 234 276 .f .blue
+b 236 240 278 276 Cl .blue
+b 234 286 278 322 Cx
+o 266 291 274 299 .f .red
+
+# model list column
+in 292 194 470 234 Search models...
+btn 478 194 552 234 Refresh .s
+l 292 242 552 242
+n 292 250 Models loaded from the Claude CLI
+b 284 274 288 334 .f .blue
+t 296 282 Claude Haiku 5.5 .b
+ico 440 282 458 300 check .green
+n 296 306 fastest / default
+ico 526 286 544 304 star .orange
+t 296 342 Claude model 2 .b
+n 296 366 balanced
+ico 526 346 544 364 star
+t 296 402 Claude model 3 .b
+n 296 426 most capable
+ico 526 406 544 424 star
+
+# right column
+t 572 196 Reasoning level .b
+radio 572 224 858 252 None (off) .on
+radio 572 256 858 284 Low
+radio 572 288 858 316 Medium
+radio 572 320 858 348 High
+n 572 356 None is fastest. Only for models that
+n 572 372 support it\; otherwise the lowest
+n 572 388 level is used.
+n 572 412 Levels depend on the model.
+
+n 230 530 Rail: Favourites, Claude, Codex (red dot = CLI not found). Folders and status live in Local CLIs on the page.

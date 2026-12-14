@@ -1,0 +1,24 @@
+# Decisions
+
+Append only. Confirmed by the user.
+
+| # | Date | Decision | Written into |
+| --- | --- | --- | --- |
+| 1 | 2026-12-14 | Text-to-speech: pressing the shortcut again pauses or resumes. Escape stops. | `docs/wireframes/tts-overlay.*` |
+| 2 | 2026-12-14 | Dictation mode is a setting with hold-to-talk and press-to-toggle. Default is press-to-toggle. | `docs/wireframes/settings-1-stt.*` |
+| 3 | 2026-12-14 | Overlay accent colours are configurable. Defaults: blue for speech-to-text, amber for text-to-speech. | `docs/wireframes/settings-1-stt.*`, `docs/wireframes/settings-3-tts.*` |
+| 4 | 2026-12-14 | Settings is a sidebar with four sections: Speech-to-text, Text clean-up, Text-to-speech, AI model. | `docs/wireframes/settings-*.png` |
+| 5 | 2026-12-14 | AI model section has a config folder field for the local CLI, because the user runs two Claude instances with separate config folders. (Lead's reading of a dictated answer.) | `docs/wireframes/settings-4-ai-model.*` |
+| 6 | 2026-12-14 | Speech-to-text providers: Deepgram Flux (hosted, `flux-general-en`) and local sherpa-onnx Parakeet v2. Same as `/home/ian/.t3/projects/personal-voice-assistance`. | `docs/wireframes/settings-1-stt.*` |
+| 7 | 2026-12-14 | Text-to-speech providers: Cartesia (hosted, `sonic-3.6`), local Piper/Kokoro via sherpa, and ElevenLabs. ElevenLabs is new work, not in the assistant project. | `docs/wireframes/settings-3-tts.*` |
+| 9 | 2026-12-14 | The app must work on both macOS and Linux. | `docs/decisions.md` only (no plan or spec doc yet) |
+| 10 | 2026-12-14 | On macOS the built-in system voice is offered as a text-to-speech provider (Mac only). Feasible: macOS exposes it to apps (AVSpeechSynthesizer / `say`). | `docs/wireframes/settings-3-tts.*` |
+| 11 | 2026-12-14 | AI model: after choosing Claude or Codex you get one dropdown with that CLI's models and pick your own. Default is the fastest in each list (Claude: Haiku 5.5; Codex: the smallest, fastest model the CLI offers). | `docs/wireframes/settings-4-ai-model.*` |
+| 12 | 2026-12-14 | AI model: a reasoning level dropdown for both Claude and Codex. Default is the lowest level; users can raise it. | `docs/wireframes/settings-4-ai-model.*` |
+| 13 | 2026-12-14 | Hosted text-to-speech (Cartesia, ElevenLabs): model and voice are dropdowns filled from the account after the API key is entered. | `docs/wireframes/settings-3-tts.*` |
+| 14 | 2026-12-14 | Provider, model and voice are chosen in one all-in-one picker (rail of providers, searchable list, side panel), modelled on `CatalogPicker` / `VoicePicker` in `/home/ian/.t3/projects/personal-voice-assistance` (`apps/web/src/components/pickers/CatalogPicker.tsx` on `main`). Used on all three screens: speech-to-text, text-to-speech and AI model. Replaces the separate dropdowns of rows 11 and 13. | `docs/wireframes/settings-1-stt*`, `settings-3-tts*`, `settings-4-ai-model*` |
+| 15 | 2026-12-14 | Reasoning level has a "None" option (reasoning off) for models that support it, for maximum speed. Default is the lowest available, so None where supported. (Default-is-None is the lead's reading of "as low as possible".) Refines row 12. | `docs/wireframes/settings-4-ai-model-picker.*` |
+| 16 | 2026-12-14 | The speech model of a hosted text-to-speech provider (for example Cartesia `sonic-3.6`) is a dropdown inside the picker, for the selected provider. | `docs/wireframes/settings-3-tts-picker.*` |
+| 17 | 2026-12-14 | Correction to row 7: ElevenLabs is already built in the assistant project (`main`), so it is not new work. | - |
+| 18 | 2026-12-14 | AI model: the config folder (and CLI detected status) sits on the settings page, outside the picker. The picker uses the local CLI with that config folder to load the models it lists. | `docs/wireframes/settings-4-ai-model*` |
+| 8 | 2026-12-14 | AI models for text clean-up: Claude and Codex, both through the local CLI/subscription, both in the first version. Default Claude model is Haiku 5.5. Codex is new work, not in the assistant project. | `docs/wireframes/settings-4-ai-model.*` |

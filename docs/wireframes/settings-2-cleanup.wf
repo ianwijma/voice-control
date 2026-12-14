@@ -1,0 +1,32 @@
+style dark
+s 900 640
+b 0 0 900 640
+b 0 0 900 40 .f
+t 16 11 Voice Control - Settings .b
+list 0 40 200 240 Speech-to-text | *Text clean-up | Text-to-speech | AI model
+
+b 0 90 200 140 .blue
+b 0 90 8 140 .f .blue
+h 230 60 Text clean-up (speech-to-text)
+n 230 98 An AI pass over the raw transcript before it is inserted.
+tog 230 126 560 154 Clean up dictated text .on
+tog 260 168 560 196 Remove filler words (um, uh) .on
+tog 260 204 560 232 Fix backtracking / self-corrections .on
+
+t 230 252 Custom system prompt .b
+b 230 274 870 364
+t 244 284 You clean up dictated text. Keep my wording and tone.
+t 244 304 Use British spelling. Never add new content.
+t 244 324 (free text, multi-line)
+n 230 370 Added to the built-in rules above.
+
+t 230 400 Test .b
+t 230 424 Raw text
+b 230 446 520 530
+t 242 456 um send it, no wait, Friday
+t 580 424 Cleaned text
+b 580 446 870 530
+t 592 456 Send it on Friday.
+a 525 488 575 488
+btn 230 542 380 586 Run test .s
+n 392 558 Uses the AI model chosen in the AI model tab.

@@ -1,0 +1,60 @@
+style dark
+s 900 600
+b 0 0 900 600
+b 0 0 900 40 .f
+t 16 11 Voice Control - Settings .b
+list 0 40 200 240 Speech-to-text | Text clean-up | *Text-to-speech | AI model
+
+b 0 140 200 190 .blue
+b 0 140 8 190 .f .blue
+h 230 60 Text-to-speech
+t 230 108 Voice .b
+b 230 130 560 174 .r8 .blue
+chip 240 138 282 166 Ca
+t 292 144 Cartesia .b
+t 366 144 Sample voice 1
+ico 528 142 548 162 chevron
+
+# popover
+b 230 184 870 524 .r12
+l 280 184 280 524
+l 650 184 650 524
+
+# rail: On this machine active
+ico 242 198 268 224 star
+b 230 240 234 276 .f .blue
+b 236 240 278 276 PC .blue
+b 234 286 278 322 Mac
+b 234 332 278 368 Ca
+b 234 378 278 414 EL
+o 266 383 274 391 .f .red
+
+# list column: local voices
+in 292 194 470 234 Search all voices...
+btn 478 194 552 234 Refresh .s
+l 292 242 552 242
+t 296 258 Sample voice A .b
+n 296 282 US / female / Piper
+btn 486 256 542 288 Play .s
+ico 548 262 566 280 star
+t 296 318 Sample voice B .b
+n 296 342 GB / male / Kokoro, 60 MB
+btn 486 316 542 348 Get .s
+ico 548 322 566 340 star
+t 296 378 Sample voice C .b
+prog 296 404 480 410 .p60 .blue
+n 296 416 Downloading 60%
+n 486 380 Cancel
+
+# preview column
+t 664 196 Preview text .b
+btn 794 192 858 224 Reset .s
+b 662 236 858 420
+t 672 246 Hi, I'm your assistant. .12
+t 672 264 It's twelve degrees and .12
+t 672 282 cloudy, and you have two .12
+t 672 300 meetings this afternoon. .12
+n 662 430 Press Play on a voice
+n 662 448 to hear this text.
+
+n 230 534 Local voices: Play when installed, Get (download) when not, progress bar while downloading.
