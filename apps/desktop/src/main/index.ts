@@ -340,7 +340,7 @@ function main(): void {
     ipcMain.handle(IPC.keysStatus, () => svc.settings.keyStatus())
     ipcMain.handle(IPC.keysWeak, () => svc.settings.keysWeak())
     ipcMain.handle(IPC.holdStatus, () => orchestrator?.holdStatus() ?? { active: false, reason: null })
-    ipcMain.handle(IPC.aiDetect,(_e, req: AiDetectRequest) =>
+    ipcMain.handle(IPC.aiDetect, (_e, req: AiDetectRequest) =>
       svc.engines[req.cli].detect(req.configDir),
     )
     ipcMain.handle(IPC.cleanupTest, async (_e, req: CleanupTestRequest) => {
