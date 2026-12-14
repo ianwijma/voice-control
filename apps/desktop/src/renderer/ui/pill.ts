@@ -6,9 +6,9 @@ export interface Pill {
   wave: Wave
   /** Set the state and the screen-reader label. */
   setState(s: WaveState, message?: string): void
-  /** Level from the mic / player; ignored while a dev-demo feed is active. */
+  /** Level from the mic / player; ignored in dev-demo mode. */
   setLevel(level: number): void
-  /** Progress from the player; ignored while a dev-demo feed is active. */
+  /** Progress from the player; ignored in dev-demo mode. */
   setProgress(progress: number): void
   /** Called for a click that was not a drag. */
   onClick(cb: () => void): void
@@ -27,8 +27,6 @@ const LABELS: Record<WaveState, string> = {
 
 /** Pixels the pointer must travel before a press counts as a drag, not a click. */
 const DRAG_THRESHOLD = 4
-/** The dev "demo states" task pushes levels through the `vc-demo` window event. */
-const DEMO_HOLD_MS = 400
 
 export function createPill(root: HTMLElement, kind: 'stt' | 'tts'): Pill {
   const pill = document.createElement('div')
@@ -44,8 +42,12 @@ export function createPill(root: HTMLElement, kind: 'stt' | 'tts'): Pill {
   let clickCb: (() => void) | null = null
 
   // ---- drag: moves the whole (frameless) window; a press without movement is a click
+  let home: { x: number; y: number } | null = null // window position before the first drag
+  let cleanup: (() => void) | null = null
   pill.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
+    cleanup?.() // a previous press that never got its up/cancel
+    home ??= { x: window.screenX, y: window.screenY }
     const sx = e.screenX
     const sy = e.screenY
     const wx = window.screenX
@@ -63,26 +65,41 @@ export function createPill(root: HTMLElement, kind: 'stt' | 'tts'): Pill {
       }
       window.moveTo(Math.round(wx + dx), Math.round(wy + dy))
     }
-    const end = (ev: PointerEvent): void => {
+    // pointerup = click if not dragged; cancel / lost capture (window hidden mid-drag) = just clean up
+    const up = (): void => {
+      const wasDrag = dragging
+      cleanup?.()
+      if (!wasDrag) clickCb?.()
+    }
+    cleanup = (): void => {
       pill.removeEventListener('pointermove', move)
-      pill.removeEventListener('pointerup', end)
-      pill.removeEventListener('pointercancel', end)
+      pill.removeEventListener('pointerup', up)
+      pill.removeEventListener('pointercancel', cleanup!)
+      pill.removeEventListener('lostpointercapture', cleanup!)
       pill.classList.remove('dragging')
-      if (!dragging && ev.type === 'pointerup') clickCb?.()
+      cleanup = null
     }
     pill.addEventListener('pointermove', move)
-    pill.addEventListener('pointerup', end)
-    pill.addEventListener('pointercancel', end)
+    pill.addEventListener('pointerup', up)
+    pill.addEventListener('pointercancel', cleanup)
+    pill.addEventListener('lostpointercapture', cleanup)
+  })
+  // double-click puts the pill back where it started
+  pill.addEventListener('dblclick', () => {
+    if (home) window.moveTo(home.x, home.y)
   })
 
-  let demoUntil = 0
-  window.addEventListener('vc-demo', (e) => {
-    const d = (e as CustomEvent<{ level: number; progress: number }>).detail
-    demoUntil = performance.now() + DEMO_HOLD_MS
-    wave.setLevel(d.level)
-    wave.setProgress(d.progress)
-  })
-  const live = (): boolean => performance.now() > demoUntil
+  // Dev only: `pnpm task overlay-demo` reloads the page with ?vc-demo=1 and feeds a
+  // simulated level / progress through the `vc-demo` window event. Real mic / player
+  // input is ignored in that mode. Normal windows never carry the query.
+  const demo = new URLSearchParams(location.search).has('vc-demo')
+  if (demo) {
+    window.addEventListener('vc-demo', (e) => {
+      const d = (e as CustomEvent<{ level: number; progress: number }>).detail
+      wave.setLevel(d.level)
+      wave.setProgress(d.progress)
+    })
+  }
 
   return {
     wave,
@@ -94,10 +111,10 @@ export function createPill(root: HTMLElement, kind: 'stt' | 'tts'): Pill {
       else pill.removeAttribute('title')
     },
     setLevel(level) {
-      if (live()) wave.setLevel(level)
+      if (!demo) wave.setLevel(level)
     },
     setProgress(progress) {
-      if (live()) wave.setProgress(progress)
+      if (!demo) wave.setProgress(progress)
     },
     onClick(cb) {
       clickCb = cb

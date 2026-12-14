@@ -1,7 +1,7 @@
 // Lane A: overlay demo dev task. Run: pnpm task overlay-demo
 // Cycles every state on both pills (STT and TTS) at the same time, feeding a simulated
-// voice level into the overlays through the `vc-demo` window event (there is no mic or
-// player in this task). Set VC_DEMO_CAPTURE=<dir> to also save a PNG of each state.
+// voice level into the overlays through the `vc-demo` window event (pages are reloaded
+// with ?vc-demo=1 so they ignore the mic / player; there is no real audio in this task). Set VC_DEMO_CAPTURE=<dir> to also save a PNG of each state.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SttOverlayState, TtsOverlayState, WindowId } from '../../shared/contracts'
@@ -31,14 +31,13 @@ export default (async (ctx) => {
   })
 
   // Simulated voice: syllable-like pulses with pauses, plus a slowly rising progress.
-  let voiceOn = true
   let progress = 0
   const t0 = Date.now()
   const feed = setInterval(() => {
     const t = (Date.now() - t0) / 1000
     const phrase = 0.5 + 0.5 * Math.sin(t * 1.1)
     const syl = 0.5 + 0.5 * Math.sin(t * 27)
-    const level = voiceOn ? phrase * (0.25 + 0.75 * syl) : 0
+    const level = phrase * (0.25 + 0.75 * syl)
     for (const id of ['stt-overlay', 'tts-overlay'] as const) {
       const win = ctx.windows[id]
       if (win.isDestroyed()) continue
@@ -68,13 +67,20 @@ export default (async (ctx) => {
     await sleep(Math.max(0, dwell - CAPTURE_AT_MS))
   }
 
+  // Reload both pages in demo mode (?vc-demo=1): the UI then takes the simulated level
+  // from the feed above instead of the mic / player. Production windows never get it.
+  for (const id of ['stt-overlay', 'tts-overlay'] as const) {
+    const wc = ctx.windows[id].webContents
+    const loaded = new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+    void wc.loadURL(`${wc.getURL().split('?')[0]}?vc-demo=1`)
+    await loaded
+  }
   ctx.showOverlay('stt-overlay')
   ctx.showOverlay('tts-overlay')
   await sleep(1000)
 
   const sttRun = async (): Promise<void> => {
     await step('stt-overlay', 'listening', stt('listening'), 3500)
-    voiceOn = true
     await step('stt-overlay', 'processing', stt('processing'), 2400)
     await step('stt-overlay', 'done', stt('done'), 2800)
     await step('stt-overlay', 'error', stt('error', 'Microphone not available'), 2400)

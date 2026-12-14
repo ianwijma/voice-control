@@ -77,7 +77,7 @@ const BAD: Rgb = [255, 107, 107]
 const W = 260
 const H = 64
 const N = 44
-const BW = 2.6
+const BW = 2.4
 const X0 = 28
 const X1 = 232
 const HZ = 60 // level history: 60 samples/s, ~1 s
@@ -129,11 +129,11 @@ export function createWave(pill: HTMLElement, canvas: HTMLCanvasElement, kind: '
     return a + (b - a) * t
   }
 
-  function frame(now: number): void {
-    requestAnimationFrame(frame)
+  /** One animation step. Returns false when the pill is fully faded out (loop stops). */
+  function tick(now: number): boolean {
     const dt = Math.min(0.05, (now - last) / 1000)
     last = now
-    if (!ctx) return
+    if (!ctx) return false
     const reduced = reduceMQ.matches
     tState += dt
     tAbs += dt
@@ -171,7 +171,7 @@ export function createWave(pill: HTMLElement, canvas: HTMLCanvasElement, kind: '
       pill.style.visibility = 'hidden'
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, W, H)
-      return
+      return false
     }
     pill.style.visibility = 'visible'
 
@@ -217,8 +217,8 @@ export function createWave(pill: HTMLElement, canvas: HTMLCanvasElement, kind: '
       g.addColorStop(0.5, rgba(col, m.bars))
       g.addColorStop(1, rgba(mixC(col, light, 0.35), m.bars))
       ctx.fillStyle = g
-      ctx.shadowColor = rgba(col, (0.18 + 0.3 * energy) * m.bars)
-      ctx.shadowBlur = 5 + 6 * energy
+      ctx.shadowColor = rgba(col, (0.12 + 0.22 * energy) * m.bars)
+      ctx.shadowBlur = 2 + 3 * energy
       const pitch = (X1 - X0) / (N - 1)
       ctx.beginPath()
       for (let i = 0; i < N; i++) {
@@ -330,11 +330,25 @@ export function createWave(pill: HTMLElement, canvas: HTMLCanvasElement, kind: '
         }
       }
     }
+    return true
   }
-  requestAnimationFrame(frame)
+
+  // The loop only runs while the pill is visible; setState restarts it.
+  let running = false
+  function frame(now: number): void {
+    if (tick(now)) requestAnimationFrame(frame)
+    else running = false
+  }
+  function start(): void {
+    if (running) return
+    running = true
+    last = performance.now()
+    requestAnimationFrame(frame)
+  }
 
   return {
     setState(s) {
+      if (s !== 'hidden') start()
       if (s === state) return
       if (s === 'hidden') {
         // stay hidden until the next real state; the window itself is hidden by main
