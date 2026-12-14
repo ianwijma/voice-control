@@ -1,0 +1,72 @@
+style dark
+s 1200 620
+h 30 14 Voice Control: three windows
+n 30 50 Two small overlays, one settings window. Blue = speech-to-text. Orange = text-to-speech.
+
+# settings window
+b 380 80 820 250
+b 380 80 820 112 .f
+t 392 88 Settings window .b
+list 380 112 600 250 *Speech-to-text | Text clean-up | Text-to-speech | AI model
+n 612 123 Provider, keys, shortcut A
+n 612 158 Filler words, prompt, test
+n 612 192 Provider, voice, speed, shortcut B
+n 612 227 CLI and fast model
+
+# left: STT
+b 30 300 230 344 User speaks
+b 30 400 230 444 Shortcut A .blue
+a 130 344 130 400
+a 230 422 300 422 .blue
+b 300 390 510 454 .r32 .blue
+b 346 419 352 425 .f .blue
+b 356 414 362 430 .f .blue
+b 366 408 372 436 .f .blue
+b 376 402 382 442 .f .blue
+b 386 408 392 436 .f .blue
+b 396 412 402 432 .f .blue
+b 406 416 412 428 .f .blue
+b 416 420 422 424 .f .blue
+b 426 421 432 423 .f .blue
+b 436 421 442 423 .f .blue
+b 446 421 452 423 .f .blue
+b 456 421 462 423 .f .blue
+b 466 421 472 423 .f .blue
+b 476 421 482 423 .f .blue
+b 486 421 492 423 .f .blue
+t 300 464 STT overlay .b .blue
+n 300 486 listening, processing, done
+a 405 508 405 536 .blue
+b 290 536 520 580 Text inserted at cursor
+
+# right: TTS
+b 630 300 830 344 User highlights text
+b 630 400 830 444 Shortcut B .orange
+a 730 344 730 400
+a 830 422 900 422 .orange
+b 900 390 1110 454 .r32 .orange
+b 946 419 952 425 .f .orange
+b 956 414 962 430 .f .orange
+b 966 408 972 436 .f .orange
+b 976 402 982 442 .f .orange
+b 986 408 992 436 .f .orange
+b 996 412 1002 432 .f .orange
+b 1006 416 1012 428 .f .orange
+b 1016 420 1022 424 .f .orange
+b 1026 421 1032 423 .f .orange
+b 1036 421 1042 423 .f .orange
+b 1046 421 1052 423 .f .orange
+b 1056 421 1062 423 .f .orange
+b 1066 421 1072 423 .f .orange
+b 1076 421 1082 423 .f .orange
+b 1086 421 1092 423 .f .orange
+t 900 464 TTS overlay .b .orange
+n 900 486 speaking, paused, finished
+a 1005 508 1005 536 .orange
+b 920 536 1090 580 Text read aloud
+
+# settings configures both
+a 480 250 405 390 .d
+a 790 250 1005 390 .d
+n 340 270 configures
+n 940 262 configures

@@ -1,0 +1,33 @@
+style dark
+s 900 690
+b 0 0 900 690
+b 0 0 900 40 .f
+t 16 11 Voice Control - Settings .b
+list 0 40 200 240 Speech-to-text | Text clean-up | Text-to-speech | *AI model
+
+b 0 190 200 240 .blue
+b 0 190 8 240 .f .blue
+h 230 60 AI model
+n 230 98 Local CLI used for text clean-up. No API key needed here: the CLI is already signed in.
+
+t 230 136 CLI .b
+radio 230 160 450 190 Claude CLI .on
+chip 470 162 640 190 Detected, v0.0.0 .green
+radio 230 204 450 234 Codex CLI
+chip 470 206 640 234 Not found .red
+n 230 252 Path: /usr/local/bin/claude
+btn 230 288 330 332 Re-check .s
+n 346 304 Looks for the CLI on your PATH.
+
+t 230 356 Config folder .b
+in 230 380 560 424 ~/.claude-work
+btn 570 380 670 424 Browse .s
+n 230 432 Use this when you have more than one Claude or Codex setup.
+
+b 230 468 870 538 .d .red
+t 244 476 Shown when the chosen CLI is not found: .red
+n 244 502 Install it, sign in, then press Re-check. Text clean-up stays off until then.
+
+t 230 562 Model .b
+sel 230 586 560 630 fast-model-1 (placeholder)
+n 230 638 A small, fast model is enough for clean-up. List depends on the chosen CLI.
