@@ -1,8 +1,9 @@
 // tts-macos: `say` is mocked (no audio, no Mac needed); the mock writes a WAV where `-o` points.
-import { writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-type Cb = (err: Error | null, stdout: string) => void
+type Cb = (err: Error | null, stdout: string, stderr?: string) => void
 const execFile = vi.fn()
 vi.mock('node:child_process', () => ({ execFile: (...a: unknown[]) => execFile(...a) }))
 
@@ -126,13 +127,50 @@ describe('speakMacos', () => {
     expect(got).toEqual([4])
     expect(execFile).toHaveBeenCalledTimes(1)
   })
-  it('reports a say failure', async () => {
-    execFile.mockImplementation((_c: string, _a: string[], _o: unknown, cb: Cb) => cb(new Error('no voice'), ''))
+  it('reports a say failure with exit code and stderr, never the spoken text', async () => {
+    execFile.mockImplementation((_c: string, _a: string[], _o: unknown, cb: Cb) =>
+      cb(Object.assign(new Error('Command failed: say -- secret words'), { code: 1 }), '', 'Voice not found\n'),
+    )
+    const err = await (async () => {
+      for await (const _ of speakMacos('secret words.', { voice: 'Nope', speed: 1 }));
+    })().catch((e: Error) => e)
+    expect((err as Error).message).toBe('macOS voice failed (say exit 1): Voice not found')
+    expect((err as Error).message).not.toContain('secret')
+  })
+  it('fails loudly when say writes no audio', async () => {
+    execFile.mockImplementation((_c: string, args: string[], _o: unknown, cb: Cb) => {
+      writeFileSync(args[args.indexOf('-o') + 1] as string, wav([]))
+      cb(null, '')
+    })
     await expect(
       (async () => {
-        for await (const _ of speakMacos('Hi.', { voice: 'Nope', speed: 1 }));
+        for await (const _ of speakMacos('Hi.', { voice: '', speed: 1 }));
       })(),
-    ).rejects.toThrow('macOS voice failed: no voice')
+    ).rejects.toThrow('produced no audio')
+  })
+  it('kills a running say on abort and removes the temp file', async () => {
+    const kill = vi.fn()
+    let file = ''
+    execFile.mockImplementation((_c: string, args: string[], o: { signal: AbortSignal }, cb: Cb) => {
+      file = args[args.indexOf('-o') + 1] as string
+      writeFileSync(file, wav([1]))
+      // Like node: aborting the signal kills the child and fails the call.
+      o.signal.addEventListener('abort', () => {
+        kill()
+        cb(Object.assign(new Error('aborted'), { name: 'AbortError' }), '')
+      })
+      return { kill }
+    })
+    const ac = new AbortController()
+    const p = (async () => {
+      for await (const _ of speakMacos('One. Two.', { voice: '', speed: 1, signal: ac.signal }));
+    })()
+    await vi.waitFor(() => expect(execFile).toHaveBeenCalledTimes(1))
+    ac.abort()
+    await expect(p).rejects.toMatchObject({ name: 'AbortError' })
+    expect(kill).toHaveBeenCalledTimes(1)
+    expect(existsSync(file)).toBe(false)
+    expect(existsSync(dirname(file))).toBe(false)
   })
   it('refuses off a Mac', async () => {
     setPlatform('linux')

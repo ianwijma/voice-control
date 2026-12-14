@@ -14,6 +14,10 @@ let modelsLoaded = false
 const browse: Record<string, string> = {}
 const voiceNames = new Map<string, string>()
 
+const onMac = (): boolean => /Mac/.test(navigator.userAgent)
+/** A saved 'macos' provider (settings from a Mac) shows as the default provider elsewhere. */
+const shownProvider = (p: string): string => (p === 'macos' && !onMac() ? 'cartesia' : p)
+
 const voiceKey = (provider: string, model: string, id: string): string => `${provider}|${model}|${id}`
 
 /** Model dropdown: save provider + model now; keep the voice only if the new model offers it. */
@@ -42,10 +46,9 @@ function ttsPickerConfig(): PickerConfig {
     searchLabel: 'Search voices...',
     badge: providerBadge,
     name: providerName,
-    currentProvider: (s) => s.tts.provider,
+    currentProvider: (s) => shownProvider(s.tts.provider),
     // The macOS system voice is offered on a Mac only (decision 10).
-    providers: () =>
-      railOrder(['sherpa', ...(/Mac/.test(navigator.userAgent) ? ['macos'] : []), 'cartesia', 'elevenlabs'], Object.keys(models)),
+    providers: () => railOrder(['sherpa', ...(onMac() ? ['macos'] : []), 'cartesia', 'elevenlabs'], Object.keys(models)),
     local: 'tts',
     async load(provider, refresh) {
       if (refresh || !modelsLoaded) {
@@ -92,7 +95,7 @@ function ttsPickerConfig(): PickerConfig {
         s.tts.voice === ''
           ? 'Default voice'
           : (voiceNames.get(voiceKey(s.tts.provider, s.tts.model, s.tts.voice)) ?? s.tts.voice)
-      return { title: providerName(s.tts.provider), parts: [s.tts.model, voice].filter((p) => p !== '') }
+      return { title: providerName(shownProvider(s.tts.provider)), parts: [s.tts.model, voice].filter((p) => p !== '') }
     },
     isCurrent: (s, row) =>
       row.provider === s.tts.provider && (browse[row.provider] ?? '') === s.tts.model && row.id === s.tts.voice,

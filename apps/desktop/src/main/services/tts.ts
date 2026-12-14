@@ -206,6 +206,7 @@ export function createTtsService(): TtsService {
               else external.addEventListener('abort', onExternal, { once: true })
             }
             if (provider === 'macos') {
+              if (process.platform !== 'darwin') throw new Error('The macOS voice is only available on macOS')
               // The system voice is a local `say` process, not an Effect provider (see tts-macos.ts).
               yield* speakMacos(text, { voice: opts.voice, speed: opts.speed, signal: ac.signal })
               return

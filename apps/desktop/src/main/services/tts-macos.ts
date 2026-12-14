@@ -23,10 +23,13 @@ function abortError(): Error {
 
 function run(args: string[], signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('say', args, { signal, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+    execFile('say', args, { signal, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (!err) return resolve(stdout)
       if (signal?.aborted) return reject(abortError())
-      reject(new Error(`macOS voice failed: ${err.message.split('\n')[0]}`))
+      // err.message holds the command line, i.e. the spoken text: report the exit code and stderr only.
+      const code = (err as { code?: unknown }).code
+      const why = String(stderr ?? '').trim().split('\n')[0]
+      reject(new Error(`macOS voice failed (say exit ${typeof code === 'number' || typeof code === 'string' ? code : 'unknown'})${why ? `: ${why}` : ''}`))
     })
   })
 }
@@ -113,7 +116,10 @@ export async function* speakMacos(text: string, o: MacSpeakOptions): AsyncGenera
       await run(args, o.signal)
       const pcm = wavPcm(await readFile(file))
       await rm(file, { force: true })
-      if (pcm.length > 0) yield pcm
+      if (pcm.length === 0) {
+        throw new Error('macOS voice produced no audio (say exited normally but wrote an empty file)')
+      }
+      yield pcm
     }
   } finally {
     await rm(dir, { recursive: true, force: true })
