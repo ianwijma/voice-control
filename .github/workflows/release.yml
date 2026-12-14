@@ -103,8 +103,10 @@ jobs:
           echo "::error::${ACTOR} may not run releases (allowed: ${ALLOWED})."
           exit 1
 
+      # A dry run changes nothing and holds no write permission, so it may run from any branch (to test a workflow
+      # change before it is merged). A real release only runs from the default branch.
       - name: Require the default branch
-        if: github.ref_name != github.event.repository.default_branch
+        if: github.ref_name != github.event.repository.default_branch && !inputs.dry_run
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           BRANCH: ${{ github.ref_name }}
