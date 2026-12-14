@@ -1,0 +1,33 @@
+{
+  "name": "@pva/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts",
+    "./download": "./src/download.ts",
+    "./store-backend": "./src/StoreEngine.ts",
+    "./store-contract": "./src/storeContract.ts",
+    "./scheduler-contract": "./src/schedulerContract.ts",
+    "./notify-contract": "./src/notifyContract.ts",
+    "./present-contract": "./src/presentContract.ts"
+  },
+  "scripts": {
+    "check": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@pva/protocol": "workspace:*",
+    "effect": "catalog:",
+    "tsx": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "feedsmith": "catalog:",
+    "linkedom": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

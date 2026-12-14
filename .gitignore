@@ -1,0 +1,6 @@
+node_modules/
+out.wav
+*.tsbuildinfo
+dist/
+.env
+.env.*

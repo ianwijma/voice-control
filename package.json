@@ -1,0 +1,23 @@
+{
+  "name": "voice-control",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "smoke:providers": "tsx scripts/smoke-providers.ts"
+  },
+  "devDependencies": {
+    "@pva/agent-claude-code": "workspace:*",
+    "@pva/core": "workspace:*",
+    "@pva/stt-deepgram": "workspace:*",
+    "@pva/tts-cartesia": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
+  }
+}
