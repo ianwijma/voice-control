@@ -1,0 +1,85 @@
+name: Install script
+
+# Runs install.sh against the latest GitHub Release on every system it supports, and checks that it refuses the one it
+# does not (Linux arm64 has no build). The app itself is not started: there is no display on a runner.
+
+on:
+  pull_request:
+    paths:
+      - install.sh
+      - .github/workflows/install.yml
+  push:
+    branches: [main]
+    paths:
+      - install.sh
+      - .github/workflows/install.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: install (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            supported: true
+          - os: ubuntu-24.04-arm # no Linux arm64 build: the script must say so
+            supported: false
+          - os: macos-15-intel
+            supported: true
+          - os: macos-latest # Apple silicon
+            supported: true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install
+        if: matrix.supported
+        run: sh install.sh --dir "$RUNNER_TEMP/bin" --no-modify-path
+
+      - name: The launcher reports its version
+        if: matrix.supported
+        run: |
+          "$RUNNER_TEMP/bin/voice-control" --version
+          "$RUNNER_TEMP/bin/voice-control" --version | grep -E '^voice-control [0-9]+\.[0-9]+\.[0-9]+'
+
+      # Electron as plain Node (as scripts/release/smoke.sh does): proves the installed app is complete and runs on this
+      # system, without opening a window.
+      - name: The installed app runs
+        if: matrix.supported
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            exe="$HOME/Applications/voice-control.app/Contents/MacOS/voice-control"
+          else
+            exe="$(ls -d "$HOME"/.local/share/voice-control/app-*/voice-control)"
+            test -f "$HOME/.local/share/applications/com.voicecontrol.VoiceControl.desktop"
+          fi
+          ELECTRON_RUN_AS_NODE=1 "$exe" -e 'console.log("electron " + process.versions.electron)'
+
+      - name: A second run is a no-op
+        if: matrix.supported
+        run: |
+          sh install.sh --dir "$RUNNER_TEMP/bin" --no-modify-path | tee "$RUNNER_TEMP/second.log"
+          grep -F "already up to date" "$RUNNER_TEMP/second.log"
+
+      - name: An unsupported system is refused clearly
+        if: ${{ !matrix.supported }}
+        run: |
+          if sh install.sh --dir "$RUNNER_TEMP/bin" --no-modify-path 2> "$RUNNER_TEMP/err.log"; then
+            echo "::error::install.sh succeeded on a system without a build."
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/err.log"
+          grep -F "no Linux arm64 build" "$RUNNER_TEMP/err.log"
+          test ! -e "$RUNNER_TEMP/bin/voice-control"

@@ -1,5 +1,9 @@
 ## Install
 
+Linux (x86_64) and macOS, no sudo: `curl -fsSL https://raw.githubusercontent.com/ianwijma/voice-control/main/install.sh | sh`
+
+Or by hand:
+
 | System | File | How |
 | --- | --- | --- |
 | Ubuntu / Debian (x86_64) | `voice-control-X.Y.Z-linux-x86_64.deb` | `sudo apt install ./voice-control-X.Y.Z-linux-x86_64.deb`. Installs the app, the `.desktop` entry, the AppArmor profile (so Chromium's sandbox works on Ubuntu 24.04+) and `voice-control` on your PATH. |
