@@ -22,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -47,8 +48,16 @@ LABEL = SESSION + ("+xwayland-apps" if X11_APPS else "") + \
     ("+paste-" + PASTE_KEY if PASTE_KEY else "")
 RESULTS = os.path.join(HERE, "results", LABEL + ".jsonl")
 TYPE_TEXT = "Héllo, wörld — ok"
-SEL_TEXT = "s2 selected text 4711"
+# Unique per process (= per test group), so a pass can never come from
+# text left on the clipboard by an earlier run.
+RUN_ID = uuid.uuid4().hex[:8]
+SEL_TEXT = f"s2 selected {RUN_ID}"
 WORK = tempfile.mkdtemp(prefix="s2-")
+LOCK_WAIT = 600   # s to wait for the desktop lock (flock -w), not run time
+RUN_LIMIT = int(os.environ.get("S2_RUN_LIMIT", 90))  # s per group once locked (SIGALRM)
+# S2_ONLY="editor:select browser:insert-mutter": run only these groups
+ONLY = os.environ.get("S2_ONLY", "").split()
+CLEANUP = 30      # s extra for closing windows + restoring the clipboard
 
 APPS = ["editor", "browser", "terminal"]
 INJECTORS = ["mutter", "xdotool", "ydotool", "wtype"]
@@ -141,31 +150,52 @@ def quick_read(which):
     return None
 
 
-def save_clips():
-    return {w: quick_read(w) for w in ("clipboard", "selection")}
+def _desc(text):
+    """Log length + short hash only: the saved text may be the user's."""
+    if text is None:
+        return "unreadable"
+    import hashlib
+    return f"len={len(text)} sha1={hashlib.sha1(text.encode()).hexdigest()[:8]}"
 
 
-def restore_clips(saved):
+def save_clips(app):
+    saved = {w: quick_read(w) for w in ("clipboard", "selection")}
+    record(app, "clip", "save", "info",
+           "; ".join(f"{w} {_desc(t)}" for w, t in saved.items()))
+    return saved
+
+
+def restore_clips(app, saved):
+    """Set saved text back, then read back and log the verified result."""
     t = tool("xclip")
-    if not t:
-        print("  WARN: xclip missing, clipboard not restored")
-        return
-    # Mutter keeps a copy of the clipboard when its owner app exits and may
-    # re-set it a moment later, so set, wait, verify, and retry.
+    notes, ok_all = [], True
     for which, text in saved.items():
-        if text is None:  # could not read it; nothing to restore
+        if text is None:
+            notes.append(f"{which}: was unreadable, not restored")
+            ok_all = False
+            continue
+        if not t:
+            notes.append(f"{which}: xclip missing, not restored")
+            ok_all = False
             continue
         sel = "primary" if which == "selection" else "clipboard"
+        seen = []
         for _ in range(4):
             # xclip forks and keeps owning the selection, like the old owner did
             subprocess.Popen([t, "-i", "-selection", sel], stdin=subprocess.PIPE,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              env=env_tools()).communicate(text.encode(), timeout=5)
             time.sleep(1.0)
-            if quick_read(which) == text:
+            back = quick_read(which)
+            seen.append(back == text)
+            if back == text:
                 break
-        else:
-            print(f"  WARN: {which} not restored")
+        ok = seen[-1]
+        ok_all = ok_all and ok
+        # attempts > 1 = something re-set the selection after our first set
+        notes.append(f"{which}: {'restored' if ok else 'NOT restored'} "
+                     f"({_desc(text)}, attempts={len(seen)}, readback ok per attempt={seen})")
+    record(app, "clip", "restore", "pass" if ok_all else "fail", "; ".join(notes))
 
 
 def set_clipboard(text, hold_ms=6000):
@@ -209,9 +239,11 @@ class Injector:
             except Exception as e:  # noqa: BLE001
                 return f"Mutter RemoteDesktop: {e}"
             return None
+        if self.name == "wtype" and SESSION != "wayland":
+            return "n/a: wtype is Wayland-only"
         t = tool(self.name)
         if not t:
-            return f"{self.name} not installed"
+            return f"{self.name} not installed (run get-tools.sh)"
         if self.name == "ydotool":
             if not os.access("/dev/uinput", os.W_OK):
                 return "no write access to /dev/uinput (root:root 0600); ydotoold cannot start"
@@ -219,12 +251,14 @@ class Injector:
             rc, _, err = run([t, ""], 4)
             if rc != 0:
                 return f"wtype error: {err[-120:]}"
-        if self.name == "xdotool":
-            rc, _, err = run([t, "getactivewindow"], 4)
-            if SESSION == "wayland":
-                # Not a block: it runs, but only XWayland windows can receive.
-                return None
         return None
+
+    def context(self):
+        """Evidence logged with each result (what xdotool sees as active)."""
+        if self.name != "xdotool":
+            return ""
+        rc, out, err = run([tool("xdotool"), "getactivewindow", "getwindowname"], 4)
+        return f"xdotool active X window: {out.strip() or err or 'none'!r}; "
 
     def chord(self, spec):
         if self.name == "mutter":
@@ -272,9 +306,22 @@ def setup_injector():
 
 # ------------------------------------------------------------------ targets
 def atspi_active(title_sub):
-    import atspi_probe
-    _, f = atspi_probe.find_frame(title_sub)
-    return bool(f) and atspi_probe.is_active(f), f
+    try:
+        import atspi_probe
+        _, f = atspi_probe.find_frame(title_sub)
+        return bool(f) and atspi_probe.is_active(f), f
+    except Exception:  # noqa: BLE001  (no gi/Atspi: treat as not focused)
+        return False, None
+
+
+def atspi_missing():
+    try:
+        import gi
+        gi.require_version("Atspi", "2.0")
+        from gi.repository import Atspi  # noqa: F401
+        return None
+    except Exception as e:  # noqa: BLE001
+        return f"python gi/Atspi missing ({e}); cannot check focus"
 
 
 class Editor:
@@ -396,11 +443,14 @@ class Browser:
             if plain:
                 subprocess.run(["kill", "-" + sig] + plain)
             if snapped:
-                subprocess.run(["snap", "run", "--shell", "firefox", "-c",
-                                f"kill -{sig} {' '.join(snapped)}"], timeout=20)
-            end = time.time() + 8
+                try:
+                    subprocess.run(["snap", "run", "--shell", "firefox", "-c",
+                                    f"kill -{sig} {' '.join(snapped)}"], timeout=8)
+                except subprocess.TimeoutExpired:
+                    pass
+            end = time.time() + 3
             while time.time() < end and self._pids():
-                time.sleep(0.3)
+                time.sleep(0.2)
         self.srv.shutdown()
 
 
@@ -472,39 +522,63 @@ def group_select(t):
         for m in list(READERS) + ["Ctrl+C fallback"]:
             record(t.name, "select", m, "untested", "no working key injector to make a selection")
         return
+    all_methods = list(READERS) + ["Ctrl+C fallback"]
+    # Precheck: the fresh token must not be on either selection yet.
+    pre = {w: quick_read(w) for w in ("selection", "clipboard")}
+    stale = [w for w, v in pre.items() if v and SEL_TEXT in v]
+    record(t.name, "select", "precheck token absent", "fail" if stale else "pass",
+           f"token {SEL_TEXT!r}; found in {stale}" if stale else f"token {SEL_TEXT!r} not on primary/clipboard")
+    if stale:
+        for m in all_methods:
+            record(t.name, "select", m, "untested", "token already present before test")
+        return
     t.open(SEL_TEXT)
     if not wait_focus(t):
-        for m in list(READERS) + ["Ctrl+C fallback"]:
+        for m in all_methods:
             record(t.name, "select", m, "untested", "our window never got focus; no keys sent")
         return
     time.sleep(0.8)
+    if not t.focused():  # re-check right before sending keys
+        for m in all_methods:
+            record(t.name, "select", m, "untested", "focus left our window; no keys sent")
+        return
     inj.chord(t.keys["select_all"])
     time.sleep(0.6)
     for m, fn in READERS.items():
         txt, err = fn("selection")
-        ok = txt is not None and SEL_TEXT in txt
+        # exact match after trimming whitespace (the terminal adds blank lines)
+        ok = txt is not None and txt.strip() == SEL_TEXT
         still = t.focused()
-        detail = (f"got {txt!r}" if txt is not None else err) + ("" if still else " | focus lost after read")
-        record(t.name, "select", m, "pass" if ok else "fail", detail)
+        detail = (f"got {txt.strip()!r}" if txt is not None else err) + ("" if still else " | focus lost after read")
+        missing = txt is None and ("missing" in err or "not installed" in err)
+        record(t.name, "select", m,
+               "pass" if ok else ("untested" if missing else "fail"), detail)
         if not still and not wait_focus(t, 3):
             break
     # Ctrl+C fallback: copy, then read CLIPBOARD
+    m = f"Ctrl+C fallback ({t.keys['copy']} via {inj.name})"
+    before = quick_read("clipboard")
+    if before and SEL_TEXT in before:
+        record(t.name, "select", m, "untested", "clipboard already held the token before copy")
+        return
     if not t.focused():
-        record(t.name, "select", "Ctrl+C fallback", "untested", "focus not on our window")
+        record(t.name, "select", m, "untested", "focus not on our window")
         return
     inj.chord(t.keys["copy"])
     time.sleep(0.6)
     txt = quick_read("clipboard")
-    ok = txt is not None and SEL_TEXT in txt
-    record(t.name, "select", f"Ctrl+C fallback ({t.keys['copy']} via {inj.name})",
-           "pass" if ok else "fail", f"got {txt!r}")
+    ok = txt is not None and txt.strip() == SEL_TEXT
+    record(t.name, "select", m, "pass" if ok else "fail",
+           f"clipboard before copy had no token; got {txt.strip() if txt else txt!r}")
 
 
 def group_insert(t, inj_name):
     inj = Injector(inj_name)
     why = inj.blocked()
     if why:
-        status = "fail" if inj_name == "wtype" else "untested"
+        # wtype on Wayland runs and reports a real error: an observed fail
+        status = "fail" if (inj_name == "wtype" and SESSION == "wayland") else \
+            ("n/a" if why.startswith("n/a") else "untested")
         record(t.name, "paste", inj_name, status, why)
         record(t.name, "type", inj_name, status, why)
         return
@@ -514,48 +588,74 @@ def group_insert(t, inj_name):
         record(t.name, "type", inj_name, "untested", "our window never got focus; no keys sent")
         return
     time.sleep(0.8)
-    # paste
-    marker = f"s2 paste {inj_name} ok"
+    # paste: unique marker, checked exactly (after trimming whitespace)
+    marker = f"s2 paste {inj_name} {RUN_ID}"
     holder, setter = set_clipboard(marker)
-    before = t.content() or ""
-    if wait_focus(t, 3):
-        inj.chord(PASTE_KEY or t.keys["paste"])
-        time.sleep(0.8)
-        after = t.content() or ""
-        new = after[len(before):] if after.startswith(before) else after
-        record(t.name, "paste", inj_name, "pass" if marker in new else "fail",
-               f"clipboard by {setter}; got {new!r}")
-    else:
-        record(t.name, "paste", inj_name, "untested", "focus not on our window")
-    holder.kill()
+    try:
+        before = t.content() or ""
+        if wait_focus(t, 3):
+            ctx = inj.context()
+            inj.chord(PASTE_KEY or t.keys["paste"])
+            time.sleep(0.8)
+            after = t.content() or ""
+            new = after[len(before):] if after.startswith(before) else after
+            record(t.name, "paste", inj_name,
+                   "pass" if new.strip() == marker else "fail",
+                   f"{ctx}clipboard by {setter}; want {marker!r}; got {new!r}")
+        else:
+            record(t.name, "paste", inj_name, "untested", "focus not on our window")
+    finally:
+        holder.kill()
     # type
     before = t.content() or ""
     if wait_focus(t, 3):
+        ctx = inj.context()
         inj.type(" " + TYPE_TEXT)
         time.sleep(0.8)
         after = t.content() or ""
         new = after[len(before):] if after.startswith(before) else after
         record(t.name, "type", inj_name,
-               "pass" if new.strip() == TYPE_TEXT else "fail", f"got {new!r}")
+               "pass" if new.strip() == TYPE_TEXT else "fail", f"{ctx}got {new!r}")
     else:
         record(t.name, "type", inj_name, "untested", "focus not on our window")
 
 
+class RunLimit(Exception):
+    pass
+
+
+def _alarm(*_):
+    raise RunLimit(f"group ran longer than {RUN_LIMIT}s")
+
+
 def main_group(app, grp):
+    """Runs while holding the lock (started by flock). Always closes its
+    window and restores the clipboard, also on SIGALRM / SIGTERM."""
     t = TARGETS[app]()
-    saved = save_clips()
+    signal.signal(signal.SIGALRM, _alarm)
+    signal.alarm(RUN_LIMIT)
+    saved = None
     try:
-        if grp == "select":
+        saved = save_clips(app)
+        why = atspi_missing() if app in ("editor", "terminal") else None
+        if why:
+            record(app, "group", grp, "untested", why)
+        elif grp == "select":
             group_select(t)
         else:
             group_insert(t, grp.split("-", 1)[1])
+    except BaseException as e:  # noqa: BLE001  (incl. RunLimit, SystemExit)
+        record(app, "group", grp, "error", f"aborted: {e!r}")
     finally:
+        signal.alarm(0)
         try:
             if hasattr(t, "p"):
                 t.close()
-        finally:
-            restore_clips(saved)
-            shutil.rmtree(WORK, ignore_errors=True)
+        except Exception as e:  # noqa: BLE001
+            record(app, "group", grp, "error", f"close failed: {e!r}")
+        if saved is not None:
+            restore_clips(app, saved)
+        shutil.rmtree(WORK, ignore_errors=True)
 
 
 def main_all():
@@ -563,23 +663,56 @@ def main_all():
     groups = ["select"] + [f"insert-{i}" for i in INJECTORS]
     for app in APPS:
         for g in groups:
-            print(f"[{app} {g}] waiting for lock ...")
-            subprocess.run(["flock", LOCK, sys.executable, __file__, "group", app, g],
-                           timeout=120)
+            if ONLY and f"{app}:{g}" not in ONLY:
+                continue
+            print(f"[{app} {g}] waiting for lock (max {LOCK_WAIT}s) ...")
+            # flock -w: lock-wait limit; RUN_LIMIT inside the group: run limit.
+            # Own process group, so a hard timeout kills every child and no
+            # process can keep holding the lock.
+            p = subprocess.Popen(["flock", "-w", str(LOCK_WAIT), "-E", "75", LOCK,
+                                  sys.executable, __file__, "group", app, g],
+                                 start_new_session=True)
+            try:
+                rc = p.wait(LOCK_WAIT + RUN_LIMIT + CLEANUP)
+            except subprocess.TimeoutExpired:
+                for sig in (signal.SIGTERM, signal.SIGKILL):
+                    try:
+                        os.killpg(p.pid, sig)
+                    except ProcessLookupError:
+                        break
+                    try:
+                        p.wait(10)
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+                record(app, "group", g, "error", "hard timeout: process group killed")
+                continue
+            if rc == 75:
+                record(app, "group", g, "untested", f"lock not free within {LOCK_WAIT}s (flock -w)")
+            elif rc != 0:
+                record(app, "group", g, "error", f"group exited rc={rc}")
     main_table()
 
 
 def main_table():
-    rows = {}
+    if not os.path.exists(RESULTS):
+        print(f"no results yet ({RESULTS})")
+        return
+    rows, restores = {}, {}
     with open(RESULTS, encoding="utf-8") as f:
         for line in f:
             r = json.loads(line)
+            if r["kind"] == "clip":
+                if r["method"] == "restore":
+                    restores[r["status"]] = restores.get(r["status"], 0) + 1
+                continue
             rows[(r["app"], r["kind"], r["method"])] = r  # last run wins
     print("| session | app | check | method | result | detail |")
     print("| --- | --- | --- | --- | --- | --- |")
     for (app, kind, m), r in rows.items():
         d = r["detail"].replace("|", "/")
         print(f"| {r['session']} | {app} | {kind} | {m} | {r['status']} | {d} |")
+    print(f"\nclipboard + primary restore checks (all runs): {restores}")
 
 
 if __name__ == "__main__":
