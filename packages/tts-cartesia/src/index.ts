@@ -484,8 +484,10 @@ const makeService = Effect.fnUntraced(function*(options: CartesiaOptions) {
               ctx = open(ws, next)
             }
             // Transcripts are concatenated verbatim and clauses arrive trimmed.
-            send(ws, ctx, ctx.sent === 0 ? text : ` ${text}`, true, false)
-            send(ws, ctx, "", true, true)
+            // One message carries the text and the flush: the live API (2026-08-14) answers EVERY
+            // input message with a flush_done, so a separate empty flush message doubled the count
+            // and shifted every clause's audio tag by one (live smoke: "no audio for clause 2").
+            send(ws, ctx, ctx.sent === 0 ? text : ` ${text}`, true, true)
             ctx.sent++
             const speakable = SPEAKABLE.test(text)
             ctx.clauses.push({ speakable, audio: false })

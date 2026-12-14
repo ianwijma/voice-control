@@ -180,10 +180,9 @@ describe("Cartesia Tts", () => {
         const feed = yield* clauseFeed
         const { got, fiber } = yield* startTurn(tts, Stream.fromQueue(feed))
 
-        // Clause 0 goes out (text, then flush) before clause 1 exists.
+        // Clause 0 goes out (text and flush in ONE message) before clause 1 exists.
         yield* Queue.offer(feed, "Hello there.")
         const m1 = yield* server.messages.take()
-        const m2 = yield* server.messages.take()
         const id = m1.context_id as string
         assert.deepStrictEqual(m1, {
           model_id: DEFAULT_MODEL,
@@ -193,23 +192,18 @@ describe("Cartesia Tts", () => {
           max_buffer_delay_ms: 0,
           context_id: id,
           transcript: "Hello there.",
-          continue: true
+          continue: true,
+          flush: true
         })
-        assert.strictEqual(m2.context_id, id)
-        assert.strictEqual(m2.transcript, "")
-        assert.strictEqual(m2.continue, true)
-        assert.strictEqual(m2.flush, true)
         yield* send(conn, chunk(id, [1, 2, 3, 4]))
 
         yield* Queue.offer(feed, "How are you?")
         const m3 = yield* server.messages.take()
-        const m4 = yield* server.messages.take()
         assert.strictEqual(m3.context_id, id)
         assert.strictEqual(m3.transcript, " How are you?")
         assert.strictEqual(m3.continue, true)
-        assert.isUndefined(m3.flush)
-        assert.strictEqual(m4.flush, true)
-        // Tail of clause 0 arrives after clause 1 was sent but before its flush_done.
+        assert.strictEqual(m3.flush, true)
+        // Tail of clause 0 arrives after clause 1 was sent but before clause 0's flush_done.
         yield* send(conn, chunk(id, [5, 6]))
         yield* send(conn, flushDone(id, 1))
         yield* send(conn, chunk(id, [7, 8]))
@@ -217,7 +211,6 @@ describe("Cartesia Tts", () => {
 
         yield* Queue.offer(feed, "Bye.")
         const m5 = yield* server.messages.take()
-        yield* server.messages.take()
         assert.strictEqual(m5.transcript, " Bye.")
         yield* send(conn, chunk(id, [9, 10]))
         yield* send(conn, flushDone(id, 3))
@@ -227,6 +220,8 @@ describe("Cartesia Tts", () => {
         assert.strictEqual(end.context_id, id)
         assert.strictEqual(end.transcript, "")
         assert.strictEqual(end.continue, false)
+        // The live API answers the closing message with a flush_done too.
+        yield* send(conn, flushDone(id, 4))
         yield* send(conn, done(id))
 
         yield* Fiber.join(fiber)
@@ -235,6 +230,40 @@ describe("Cartesia Tts", () => {
           { audio: [5, 6], clause: 0 },
           { audio: [7, 8], clause: 1 },
           { audio: [9, 10], clause: 2 }
+        ])
+      }).pipe(Effect.provide(layer(options(server.port))))
+    }))
+
+  it.live("regression: four clauses, one flush_done per input message, no shifted tags or missing audio", () =>
+    Effect.gen(function*() {
+      const server = yield* mockServer
+      yield* Effect.gen(function*() {
+        const tts = yield* Tts
+        const conn = yield* server.conns.take()
+        const clauses = ["One.", "Two.", "Three.", "Four."]
+        const turn = yield* startTurn(tts, Stream.fromIterable(clauses))
+        const first = yield* server.messages.take()
+        const id = first.context_id as string
+        const inputs = [first]
+        for (let i = 1; i < clauses.length; i++) inputs.push(yield* server.messages.take())
+        const end = yield* server.messages.take()
+        // Every clause message carries its own flush; no separate empty flush message exists.
+        assert.deepStrictEqual(inputs.map((m) => m.flush), [true, true, true, true])
+        assert.deepStrictEqual(inputs.map((m) => m.transcript), ["One.", " Two.", " Three.", " Four."])
+        assert.strictEqual(end.continue, false)
+        // Live behaviour: each input message (the closing one too) is answered by one flush_done.
+        for (let i = 0; i < clauses.length; i++) {
+          yield* send(conn, chunk(id, [i + 1]))
+          yield* send(conn, flushDone(id, i + 1))
+        }
+        yield* send(conn, flushDone(id, clauses.length + 1))
+        yield* send(conn, done(id))
+        yield* Fiber.join(turn.fiber)
+        assert.deepStrictEqual(turn.got, [
+          { audio: [1], clause: 0 },
+          { audio: [2], clause: 1 },
+          { audio: [3], clause: 2 },
+          { audio: [4], clause: 3 }
         ])
       }).pipe(Effect.provide(layer(options(server.port))))
     }))
@@ -248,7 +277,6 @@ describe("Cartesia Tts", () => {
 
         const turn1 = yield* startTurn(tts, Stream.concat(Stream.make("First turn."), Stream.never))
         const a = (yield* server.messages.take()).context_id as string
-        yield* server.messages.take()
         yield* send(conn, chunk(a, [1, 1]))
         yield* waitFor(() => turn1.got.length === 1)
         yield* Fiber.interrupt(turn1.fiber)
@@ -257,7 +285,6 @@ describe("Cartesia Tts", () => {
         const turn2 = yield* startTurn(tts, Stream.make("Second turn."))
         const b = (yield* server.messages.take()).context_id as string
         assert.notStrictEqual(a, b)
-        yield* server.messages.take() // flush
         yield* server.messages.take() // end of input
         yield* send(conn, chunk(a, [9, 9])) // late audio of the cancelled context
         yield* send(conn, chunk(b, [2, 2]))
@@ -276,9 +303,9 @@ describe("Cartesia Tts", () => {
         const tts = yield* Tts
         const conn = yield* server.conns.take()
         const turnA = yield* startTurn(tts, Stream.make("Speculative."))
-        const msgsA = [yield* server.messages.take(), yield* server.messages.take(), yield* server.messages.take()]
+        const msgsA = [yield* server.messages.take(), yield* server.messages.take()]
         const turnB = yield* startTurn(tts, Stream.make("Committed."))
-        const msgsB = [yield* server.messages.take(), yield* server.messages.take(), yield* server.messages.take()]
+        const msgsB = [yield* server.messages.take(), yield* server.messages.take()]
         const a = msgsA[0]!.context_id as string
         const b = msgsB[0]!.context_id as string
         assert.isTrue(msgsA.every((m) => m.context_id === a) && msgsB.every((m) => m.context_id === b))
@@ -300,7 +327,6 @@ describe("Cartesia Tts", () => {
         const turnC = yield* startTurn(tts, Stream.make("Again."))
         const c = (yield* server.messages.take()).context_id as string
         yield* server.messages.take()
-        yield* server.messages.take()
         yield* send(conn, chunk(c, [5]))
         yield* send(conn, done(c))
         yield* Fiber.join(turnC.fiber)
@@ -320,13 +346,11 @@ describe("Cartesia Tts", () => {
         const { got, fiber } = yield* startTurn(tts, Stream.fromQueue(feed))
         yield* Queue.offer(feed, "Let me check.")
         const a = (yield* server.messages.take()).context_id as string
-        yield* server.messages.take()
         yield* send(conn, chunk(a, [1]))
         yield* send(conn, flushDone(a, 1))
         yield* Effect.sleep("800 millis") // past the server's 1 s expiry window, minus margin
         yield* Queue.offer(feed, "It is sunny.")
         const m = yield* server.messages.take()
-        yield* server.messages.take()
         const b = m.context_id as string
         assert.notStrictEqual(a, b)
         assert.strictEqual(m.transcript, "It is sunny.")
@@ -358,7 +382,6 @@ describe("Cartesia Tts", () => {
         const conn1 = yield* server.conns.take()
         const turn1 = yield* startTurn(tts, Stream.concat(Stream.make("Hello."), Stream.never))
         yield* server.messages.take()
-        yield* server.messages.take()
         conn1.ws.terminate()
         const exit = yield* Fiber.await(turn1.fiber)
         assert.isTrue(Exit.isFailure(exit))
@@ -369,7 +392,6 @@ describe("Cartesia Tts", () => {
         const conn2 = yield* server.conns.take()
         const turn2 = yield* startTurn(tts, Stream.make("Back."))
         const id = (yield* server.messages.take()).context_id as string
-        yield* server.messages.take()
         yield* server.messages.take()
         yield* send(conn2, chunk(id, [7]))
         yield* send(conn2, done(id))
@@ -430,7 +452,6 @@ describe("Cartesia Tts", () => {
         const turn = yield* startTurn(tts, Stream.make("Hi."))
         const id = (yield* server.messages.take()).context_id as string
         yield* server.messages.take()
-        yield* server.messages.take()
         for (const frame of ["null", "[1]", "7", "\"x\"", JSON.stringify({ context_id: 5 }), JSON.stringify({ type: "chunk", context_id: id, data: 5 })]) {
           yield* Effect.sync(() => conn.ws.send(frame))
         }
@@ -468,7 +489,6 @@ describe("Cartesia Tts", () => {
         yield* server.conns.take()
         const turn = yield* startTurn(tts, Stream.make("Hello."))
         const id = (yield* server.messages.take()).context_id as string
-        yield* server.messages.take() // flush
         yield* server.messages.take() // end of input
         const exit = yield* Fiber.await(turn.fiber)
         const error = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
@@ -486,7 +506,7 @@ describe("Cartesia Tts", () => {
         const conn = yield* server.conns.take()
         const turn = yield* startTurn(tts, Stream.make("One.", "Two."))
         const id = (yield* server.messages.take()).context_id as string
-        for (let i = 0; i < 4; i++) yield* server.messages.take() // flush, clause 2, flush, end of input
+        for (let i = 0; i < 2; i++) yield* server.messages.take() // clause 2, end of input
         yield* send(conn, chunk(id, [1]))
         yield* send(conn, flushDone(id, 1))
         const exit = yield* Fiber.await(turn.fiber)
@@ -506,7 +526,6 @@ describe("Cartesia Tts", () => {
         const conn = yield* server.conns.take()
         const turn = yield* startTurn(tts, Stream.make("One."))
         const id = (yield* server.messages.take()).context_id as string
-        yield* server.messages.take()
         yield* server.messages.take()
         yield* send(conn, chunk(id, [1]))
         yield* send(conn, flushDone(id, 1))
@@ -550,7 +569,6 @@ describe("Cartesia Tts", () => {
         const turn = yield* startTurn(tts, Stream.make("Hi."))
         const conn = yield* conns.take()
         const id = (yield* messages.take()).context_id as string
-        yield* messages.take()
         yield* messages.take()
         yield* send(conn, chunk(id, [4]))
         yield* send(conn, done(id))
