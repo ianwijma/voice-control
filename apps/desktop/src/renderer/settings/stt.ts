@@ -55,7 +55,7 @@ export function buildSttPage(): HTMLElement {
     'stt-mode',
     [
       { value: 'toggle', label: 'Press to toggle (default)' },
-      { value: 'hold', label: 'Hold to talk', disabled: true, hint: 'coming later' },
+      { value: 'hold', label: 'Hold to talk' },
     ],
     (v) =>
       update((s) => {

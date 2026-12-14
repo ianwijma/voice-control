@@ -33,6 +33,7 @@ import {
 import { emitCommand, onCommand, parseCommandFlags } from './commands'
 import type { DevContext, DevTask } from './dev/types'
 import { createOrchestrator, type Orchestrator } from './orchestrator'
+import { createHoldShortcut, type HoldShortcut } from './platform/hold'
 import { createServices, type Services } from './services'
 
 const log = (msg: string): void => {
@@ -63,6 +64,8 @@ const windows = {} as Record<WindowId, BrowserWindow>
 let tray: Tray | null = null
 let services: Services | null = null
 let orchestrator: Orchestrator | null = null
+// Hold-to-talk key-down/key-up backend. Not created in dev-task mode.
+let hold: HoldShortcut | null = null
 let isQuitting = false
 let disposeStarted = false
 let disposeDone = false
@@ -348,14 +351,18 @@ function main(): void {
           : await dialog.showOpenDialog(options)
       return result.canceled ? null : (result.filePaths[0] ?? null)
     })
-    ipcMain.handle(IPC.shortcutsPause, (_e, paused: boolean) =>
-      svc.platform.pauseShortcuts(paused),
-    )
+    ipcMain.handle(IPC.shortcutsPause, async (_e, paused: boolean) => {
+      // The hold binding is released too while the shortcut recorder is open.
+      void hold?.pause(paused).catch((err: unknown) => log(`hold.pause failed: ${String(err)}`))
+      return svc.platform.pauseShortcuts(paused)
+    })
     // P3 orchestration. Main is the only command-bus subscriber; in dev-task
     // mode the task is, so orchestrator and its IPC listeners are skipped there.
     if (!isDevTask) {
+      hold = createHoldShortcut(log)
       const orch = createOrchestrator({
         services: svc,
+        hold,
         windows,
         send,
         showOverlay: (id) => showOverlay(windows[id]),
