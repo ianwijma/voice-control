@@ -1,4 +1,4 @@
-// Global shortcut recorder. Produces Electron accelerators ("Ctrl+Alt+D") and pauses the
+// Global shortcut recorder. Produces Electron accelerators ("Ctrl+Shift+A") and pauses the
 // registered global shortcuts while recording, so an already-bound combo can be captured.
 import type { Accelerator } from '../../shared/contracts'
 import { el } from './dom'

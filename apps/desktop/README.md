@@ -127,5 +127,5 @@ The plan's "Shared contracts" table, plus (all in `src/shared/contracts.ts` unle
 - `Pcm = Uint8Array`, `MIC_SAMPLE_RATE`; `TtsOverlayState.message?`.
 - Level/progress are overlay-local (mic/player); `level`/`progress` from main are always 0.
 - `renderer/boot/types.ts` (frozen too): mic (`StartMic`), player (`CreatePlayer`), UI (`MountSttOverlay` / `MountTtsOverlay`) interfaces; `renderer/boot/*-overlay.ts` hold the glue.
-- Interpretations: provider unions include v1 ids; defaults from the mock-up (Ctrl+Alt+D / Ctrl+Alt+S, #5ea8ff / #ffb340), clean-up on, Claude Haiku 5.5 with reasoning 'none'; '' folder/voice = default; app id `com.voicecontrol.VoiceControl`.
+- Interpretations: provider unions include v1 ids; defaults from the mock-up (Ctrl+Shift+A / Ctrl+Alt+S, #5ea8ff / #ffb340), clean-up on, Claude Haiku 5.5 with reasoning 'none'; '' folder/voice = default; app id `com.voicecontrol.VoiceControl`.
 - Not yet covered (v1): STT test in settings, voice preview, favourites, model downloads, hold-to-talk.

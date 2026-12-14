@@ -197,13 +197,18 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     }
 
     let text = transcript
+    let cleanupFailed: string | null = null
     let s: Settings | null = null
     try {
       s = await store.get()
     } catch (e) {
       log(`settings unavailable for clean-up, pasting raw: ${errMsg(e)}`)
     }
-    if (s?.cleanup.enabled) text = await runCleanup(transcript, s)
+    if (s?.cleanup.enabled) {
+      const r = await runCleanup(transcript, s)
+      text = r.text
+      cleanupFailed = r.failed
+    }
 
     try {
       await platform.pasteText(text)
@@ -216,12 +221,18 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       return
     }
     setSttPhase('idle')
+    if (cleanupFailed !== null) {
+      log('cleanup failed, inserted raw')
+      sttSend({ state: 'error', message: `Not cleaned up: ${cleanupFailed}` })
+      scheduleSttHide(ERROR_HIDE_MS)
+      return
+    }
     sttSend({ state: 'done' })
     scheduleSttHide(DONE_HIDE_MS)
   }
 
-  /** Clean the transcript; on any failure fall back to the raw transcript (default, open question). */
-  async function runCleanup(raw: string, s: Settings): Promise<string> {
+  /** Clean the transcript; on any failure fall back to the raw transcript and report the reason (D38). */
+  async function runCleanup(raw: string, s: Settings): Promise<{ text: string; failed: string | null }> {
     const cli = s.ai.cli
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), CLEANUP_TIMEOUT_MS)
@@ -231,11 +242,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       const ms = Math.round(performance.now() - t0)
       if (out === '') throw new Error('empty clean-up result')
       log(`cleanup cli=${cli} model=${s.ai.model} ms=${ms} ok chars=${out.length}`)
-      return out
+      return { text: out, failed: null }
     } catch (e) {
       const ms = Math.round(performance.now() - t0)
       log(`cleanup cli=${cli} model=${s.ai.model} ms=${ms} failed: ${errMsg(e)}; pasting raw transcript`)
-      return raw
+      return { text: raw, failed: ctrl.signal.aborted ? 'timeout' : errMsg(e) }
     } finally {
       clearTimeout(timer)
     }

@@ -2,7 +2,7 @@
 
 Automated smoke (GNOME 50 Wayland, fake mic file, injected keys) passed: dictation with Claude and Codex into Text Editor, Firefox and Ptyxis; read-aloud speak/pause/resume/Esc; live accent, voice and shortcut changes. What it cannot prove is below. Run each on a real session with real keys. Keep volume low.
 
-Setup: `pnpm start`, open Settings, save Deepgram and Cartesia keys. Default Ctrl+Alt+D clashes with GNOME show-desktop: pick another dictation shortcut first (for example Ctrl+Alt+Shift+9).
+Setup: `pnpm start`, open Settings, save Deepgram and Cartesia keys. The default dictation shortcut is Ctrl+Shift+A.
 
 ## Checklist
 
