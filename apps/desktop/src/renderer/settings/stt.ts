@@ -1,5 +1,5 @@
 // Page: Speech-to-text.
-import { DEFAULT_SETTINGS, type InsertMode, type SttMode, type SttProviderId } from '../../shared/contracts'
+import { DEFAULT_SETTINGS, type HoldStatus, type InsertMode, type SttMode, type SttProviderId } from '../../shared/contracts'
 import { createColour, STT_PRESETS } from './colour'
 import { el, label, note, radioGroup } from './dom'
 import { keysSection, onKeys } from './keys'
@@ -80,9 +80,31 @@ export function buildSttPage(): HTMLElement {
     }),
   )
 
+  // D41: shown only when hold mode is chosen but fell back to toggle.
+  const holdNote = note('')
+  holdNote.id = 'stt-hold-note'
+  holdNote.classList.add('warn')
+  holdNote.hidden = true
+  let holdMode = false
+  let holdReason: string | null = null
+  const showHoldNote = (): void => {
+    holdNote.hidden = !(holdMode && holdReason !== null)
+    if (holdReason !== null) {
+      holdNote.textContent = `Hold to talk is not active: ${holdReason}. Press to toggle is used instead.`
+    }
+  }
+  const setHoldStatus = (st: HoldStatus): void => {
+    holdReason = st.reason
+    showHoldNote()
+  }
+  void window.vc.invoke('hold:status').then(setHoldStatus, () => {})
+  window.vc.on('hold:status', setHoldStatus)
+
   onSync((s) => {
     recorder.set(s.stt.shortcut)
     mode.set(s.stt.mode)
+    holdMode = s.stt.mode === 'hold'
+    showHoldNote()
     insert.set(s.stt.insertMode)
     colour.set(s.stt.accent)
   })
@@ -99,6 +121,7 @@ export function buildSttPage(): HTMLElement {
     note('Click Record, then press the key combination (with Ctrl, Alt or Super). Works in any app.'),
     label('Dictation mode'),
     mode.root,
+    holdNote,
     note('Toggle: press once to start, again to stop. Hold: speak while the keys are down.'),
     label('Insert mode'),
     insert.root,

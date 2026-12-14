@@ -9,6 +9,7 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  net,
   screen,
   Tray,
   type OpenDialogOptions,
@@ -338,7 +339,8 @@ function main(): void {
     ipcMain.handle(IPC.keysSet, (_e, r: KeySetRequest) => svc.settings.setKey(r.provider, r.key))
     ipcMain.handle(IPC.keysStatus, () => svc.settings.keyStatus())
     ipcMain.handle(IPC.keysWeak, () => svc.settings.keysWeak())
-    ipcMain.handle(IPC.aiDetect, (_e, req: AiDetectRequest) =>
+    ipcMain.handle(IPC.holdStatus, () => orchestrator?.holdStatus() ?? { active: false, reason: null })
+    ipcMain.handle(IPC.aiDetect,(_e, req: AiDetectRequest) =>
       svc.engines[req.cli].detect(req.configDir),
     )
     ipcMain.handle(IPC.cleanupTest, async (_e, req: CleanupTestRequest) => {
@@ -393,6 +395,11 @@ function main(): void {
         send,
         showOverlay: (id) => showOverlay(windows[id]),
         log,
+        isOnline: () => net.isOnline(),
+        onHoldStatus: (s) => {
+          const win = windows.settings
+          if (win && !win.isDestroyed()) win.webContents.send(IPC.holdStatus, s)
+        },
       })
       orchestrator = orch
       ipcMain.on(IPC.sttPcm, (_e, pcm: Pcm) => orch.onSttPcm(pcm))

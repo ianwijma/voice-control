@@ -387,7 +387,14 @@ export const IPC = {
   shortcutsPause: 'shortcuts:pause',
   modelsDownload: 'models:download',
   modelsCancel: 'models:cancel',
+  holdStatus: 'hold:status',
 } as const
+
+/** Hold-to-talk binding status. `reason` is non-null only when hold mode is chosen but fell back to toggle. */
+export interface HoldStatus {
+  active: boolean
+  reason: string | null
+}
 
 /** Settings "Detected" chip / "Re-check" (row 18). Main calls engines[cli].detect(configDir). */
 export interface AiDetectRequest {
@@ -457,6 +464,8 @@ export interface MainToRenderer {
   'settings:changed': Settings
   /** Local model download progress, to settings windows. */
   'models:progress': ModelProgress
+  /** Hold-to-talk status change, to settings windows. */
+  'hold:status': HoldStatus
 }
 
 /** renderer -> main fire-and-forget (ipcRenderer.send / ipcMain.on). */
@@ -486,6 +495,7 @@ export interface InvokeChannels {
   /** Start a local model download; resolves when it ends (ok false = failed or cancelled). */
   'models:download': { req: ModelRequest; res: { ok: boolean; error?: string } }
   'models:cancel': { req: ModelRequest; res: { ok: boolean } }
+  'hold:status': { req: void; res: HoldStatus }
 }
 
 /** What preload exposes as `window.vc`. Renderer code uses only this. */
@@ -527,7 +537,7 @@ export const WINDOW_SCOPES: Record<WindowId, WindowScope> = {
     invoke: ['settings:get'],
   },
   settings: {
-    on: ['settings:changed', 'models:progress'],
+    on: ['settings:changed', 'models:progress', 'hold:status'],
     send: [],
     invoke: [
       'settings:get',
@@ -542,6 +552,7 @@ export const WINDOW_SCOPES: Record<WindowId, WindowScope> = {
       'shortcuts:pause',
       'models:download',
       'models:cancel',
+      'hold:status',
     ],
   },
 }
