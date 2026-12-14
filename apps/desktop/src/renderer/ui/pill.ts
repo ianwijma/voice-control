@@ -27,6 +27,8 @@ const LABELS: Record<WaveState, string> = {
 
 /** Pixels the pointer must travel before a press counts as a drag, not a click. */
 const DRAG_THRESHOLD = 4
+/** A single click acts after this delay unless a second click turns it into a double-click. */
+const DOUBLE_CLICK_MS = 250
 
 export function createPill(root: HTMLElement, kind: 'stt' | 'tts'): Pill {
   const pill = document.createElement('div')
@@ -42,12 +44,16 @@ export function createPill(root: HTMLElement, kind: 'stt' | 'tts'): Pill {
   let clickCb: (() => void) | null = null
 
   // ---- drag: moves the whole (frameless) window; a press without movement is a click
-  let home: { x: number; y: number } | null = null // window position before the first drag
+  // `home`: where the window was before the user first moved it; `placed`: where the last
+  // drag left it. If the window is somewhere else at the next drag, someone else moved it
+  // (e.g. main), so that position becomes the new home.
+  let home: { x: number; y: number } | null = null
+  let placed: { x: number; y: number } | null = null
+  let clickTimer: ReturnType<typeof setTimeout> | null = null
   let cleanup: (() => void) | null = null
   pill.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
     cleanup?.() // a previous press that never got its up/cancel
-    home ??= { x: window.screenX, y: window.screenY }
     const sx = e.screenX
     const sy = e.screenY
     const wx = window.screenX
@@ -62,14 +68,26 @@ export function createPill(root: HTMLElement, kind: 'stt' | 'tts'): Pill {
       if (!dragging) {
         dragging = true
         pill.classList.add('dragging')
+        if (!home || !placed || placed.x !== wx || placed.y !== wy) home = { x: wx, y: wy }
       }
-      window.moveTo(Math.round(wx + dx), Math.round(wy + dy))
+      placed = { x: Math.round(wx + dx), y: Math.round(wy + dy) }
+      window.moveTo(placed.x, placed.y)
     }
     // pointerup = click if not dragged; cancel / lost capture (window hidden mid-drag) = just clean up
     const up = (): void => {
       const wasDrag = dragging
       cleanup?.()
-      if (!wasDrag) clickCb?.()
+      if (wasDrag) return
+      // A click waits briefly so the second click of a double-click can cancel it.
+      if (clickTimer) {
+        clearTimeout(clickTimer)
+        clickTimer = null
+        return
+      }
+      clickTimer = setTimeout(() => {
+        clickTimer = null
+        clickCb?.()
+      }, DOUBLE_CLICK_MS)
     }
     cleanup = (): void => {
       pill.removeEventListener('pointermove', move)
@@ -87,6 +105,8 @@ export function createPill(root: HTMLElement, kind: 'stt' | 'tts'): Pill {
   // double-click puts the pill back where it started
   pill.addEventListener('dblclick', () => {
     if (home) window.moveTo(home.x, home.y)
+    home = null
+    placed = null
   })
 
   // Dev only: `pnpm task overlay-demo` reloads the page with ?vc-demo=1 and feeds a

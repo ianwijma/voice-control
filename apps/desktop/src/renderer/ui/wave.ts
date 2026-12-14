@@ -348,8 +348,8 @@ export function createWave(pill: HTMLElement, canvas: HTMLCanvasElement, kind: '
 
   return {
     setState(s) {
-      if (s !== 'hidden') start()
       if (s === state) return
+      if (s !== 'hidden') start()
       if (s === 'hidden') {
         // stay hidden until the next real state; the window itself is hidden by main
         inLevel = 0

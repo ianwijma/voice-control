@@ -35,9 +35,9 @@ export default (async (ctx) => {
   const t0 = Date.now()
   const feed = setInterval(() => {
     const t = (Date.now() - t0) / 1000
-    const phrase = 0.5 + 0.5 * Math.sin(t * 1.1)
+    const phrase = 0.75 + 0.25 * Math.sin(t * 1.1)
     const syl = 0.5 + 0.5 * Math.sin(t * 27)
-    const level = phrase * (0.25 + 0.75 * syl)
+    const level = phrase * (0.4 + 0.6 * syl)
     for (const id of ['stt-overlay', 'tts-overlay'] as const) {
       const win = ctx.windows[id]
       if (win.isDestroyed()) continue
@@ -69,15 +69,19 @@ export default (async (ctx) => {
 
   // Reload both pages in demo mode (?vc-demo=1): the UI then takes the simulated level
   // from the feed above instead of the mic / player. Production windows never get it.
-  for (const id of ['stt-overlay', 'tts-overlay'] as const) {
-    const wc = ctx.windows[id].webContents
-    const loaded = new Promise<void>((r) => wc.once('did-finish-load', () => r()))
-    void wc.loadURL(`${wc.getURL().split('?')[0]}?vc-demo=1`)
-    await loaded
+  // Afterwards (`demo = false`) they go back to their normal pages.
+  const reloadAll = async (demo: boolean): Promise<void> => {
+    for (const id of ['stt-overlay', 'tts-overlay'] as const) {
+      const wc = ctx.windows[id].webContents
+      // The window's first page may still be loading (no URL yet): let it finish first.
+      if (wc.isLoading() || !wc.getURL()) {
+        await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+      }
+      const loaded = new Promise<void>((r) => wc.once('did-finish-load', () => r()))
+      void wc.loadURL(`${wc.getURL().split('?')[0]}${demo ? '?vc-demo=1' : ''}`)
+      await loaded
+    }
   }
-  ctx.showOverlay('stt-overlay')
-  ctx.showOverlay('tts-overlay')
-  await sleep(1000)
 
   const sttRun = async (): Promise<void> => {
     await step('stt-overlay', 'listening', stt('listening'), 3500)
@@ -99,10 +103,19 @@ export default (async (ctx) => {
     await step('tts-overlay', 'error', tts('error', 'Voice request failed'), 2400)
     await step('tts-overlay', 'hidden', tts('hidden'), 800)
   }
-  await Promise.all([sttRun(), ttsRun()])
-
-  clearInterval(feed)
-  ctx.windows['stt-overlay'].hide()
-  ctx.windows['tts-overlay'].hide()
-  ctx.log('overlay-demo: all states shown on both pills')
+  try {
+    await reloadAll(true)
+    ctx.showOverlay('stt-overlay')
+    ctx.showOverlay('tts-overlay')
+    await sleep(1000)
+    await Promise.all([sttRun(), ttsRun()])
+    ctx.log('overlay-demo: all states shown on both pills')
+  } finally {
+    clearInterval(feed)
+    for (const id of ['stt-overlay', 'tts-overlay'] as const) ctx.windows[id].hide()
+    if (!ctx.windows['stt-overlay'].isDestroyed()) await reloadAll(false)
+    ctx.log(
+      `overlay-demo: overlays back on their normal pages (${ctx.windows['stt-overlay'].webContents.getURL().split('/').slice(-2).join('/')})`,
+    )
+  }
 }) satisfies DevTask
