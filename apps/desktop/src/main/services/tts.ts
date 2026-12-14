@@ -3,8 +3,10 @@
 import { chunkClauses, type Tts } from '@pva/core'
 import { make as cartesiaMake } from '@pva/tts-cartesia'
 import { make as elevenLabsMake } from '@pva/tts-elevenlabs'
+import * as SherpaTts from '@pva/tts-sherpa'
 import { Cause, Effect, Exit, Fiber, Redacted, Scope, Stream } from 'effect'
 import type { Pcm, TtsOptions, TtsProviderId, TtsService, TtsStream } from '../../shared/contracts'
+import { localModelDir } from './downloads'
 
 interface ProviderOptions {
   apiKey: Redacted.Redacted<string>
@@ -38,6 +40,21 @@ interface Built {
   tts: Promise<Tts['Service']>
 }
 
+/** The local engine for one preset: loaded once (a child process holding the model), kept warm across reads. */
+function buildSherpa(o: TtsOptions, scope: Scope.Closeable): Promise<Tts['Service']> {
+  const t0 = Date.now()
+  return Effect.runPromise(
+    SherpaTts.make({
+      preset: o.voice || SherpaTts.DEFAULT_PRESET,
+      modelDir: localModelDir('tts'),
+      ...(Number.isFinite(o.speed) ? { speed: o.speed } : {}),
+    }).pipe(Scope.provide(scope)),
+  ).then((tts) => {
+    console.log(`[tts] sherpa model-load ms=${Date.now() - t0} voice=${o.voice || SherpaTts.DEFAULT_PRESET}`)
+    return tts
+  })
+}
+
 function abortError(): Error {
   const e = new Error('The operation was aborted')
   e.name = 'AbortError'
@@ -54,14 +71,14 @@ export function createTtsService(): TtsService {
 
   async function getTts(o: TtsOptions, self: AbortController): Promise<Tts['Service']> {
     const provider = o.provider ?? DEFAULT_PROVIDER
+    const sherpa = provider === 'sherpa'
     const entry = PROVIDERS[provider]
-    if (!entry) throw unavailable(provider)
+    if (!entry && !sherpa) throw unavailable(provider)
     // ElevenLabs: speed 1 means "unset", so the voice's own saved settings are not overridden.
-    const clamped = Number.isFinite(o.speed)
-      ? Math.min(entry.speed[1], Math.max(entry.speed[0], o.speed))
-      : undefined
+    const clamped =
+      entry && Number.isFinite(o.speed) ? Math.min(entry.speed[1], Math.max(entry.speed[0], o.speed)) : undefined
     const speed = provider === 'elevenlabs' && clamped === 1 ? undefined : clamped
-    const key = `${provider}|${o.apiKey}|${o.model}|${o.voice}|${speed}`
+    const key = sherpa ? `sherpa|${o.voice}|${o.speed}` : `${provider}|${o.apiKey}|${o.model}|${o.voice}|${speed}`
     if (built?.key === key) return built.tts
     if (built) {
       // Abort other in-flight streams first: they use the client we are about to close.
@@ -71,17 +88,20 @@ export function createTtsService(): TtsService {
       closeScope(built)
     }
     const scope = Effect.runSync(Scope.make())
-    const tts = Effect.runPromise(
-      entry
-        .make({
-          apiKey: Redacted.make(o.apiKey),
-          ...(o.model ? { model: o.model } : {}),
-          ...(o.voice ? { voice: o.voice } : {}),
-          ...(speed !== undefined ? { speed } : {}),
-          sampleRate: entry.sampleRate,
-        })
-        .pipe(Scope.provide(scope)),
-    )
+    const tts =
+      sherpa || !entry
+        ? buildSherpa(o, scope)
+        : Effect.runPromise(
+            entry
+              .make({
+                apiKey: Redacted.make(o.apiKey),
+                ...(o.model ? { model: o.model } : {}),
+                ...(o.voice ? { voice: o.voice } : {}),
+                ...(speed !== undefined ? { speed } : {}),
+                sampleRate: entry.sampleRate,
+              })
+              .pipe(Scope.provide(scope)),
+          )
     const b: Built = { key, scope, tts }
     built = b
     // A failed build must not stay cached.
@@ -92,9 +112,17 @@ export function createTtsService(): TtsService {
     return tts
   }
 
-  async function* run(text: string, o: TtsOptions, ac: AbortController): AsyncGenerator<Pcm> {
+  async function* run(
+    text: string,
+    o: TtsOptions,
+    ac: AbortController,
+    setRate: (rate: number) => void,
+  ): AsyncGenerator<Pcm> {
+    const t0 = Date.now()
     const tts = await getTts(o, ac)
     if (ac.signal.aborted) throw abortError()
+    if (o.provider === 'sherpa') setRate(tts.sampleRate)
+    let firstAudio = o.provider !== 'sherpa'
 
     const queue: Pcm[] = []
     let done = false
@@ -133,6 +161,10 @@ export function createTtsService(): TtsService {
         if (ac.signal.aborted) throw abortError()
         const next = queue.shift()
         if (next) {
+          if (!firstAudio) {
+            firstAudio = true
+            console.log(`[tts] sherpa first-audio ms=${Date.now() - t0}`)
+          }
           yield next
           continue
         }
@@ -153,10 +185,15 @@ export function createTtsService(): TtsService {
     speak(text, opts): TtsStream {
       const provider = opts.provider ?? DEFAULT_PROVIDER
       const entry = PROVIDERS[provider]
+      // Local engines have their own rate (Piper 22050, Kokoro 24000), known once the engine is loaded:
+      // the player takes the rate per chunk, and the orchestrator reads it after the first chunk.
+      let rate = entry?.sampleRate ?? 24000
       return {
-        sampleRate: entry?.sampleRate ?? 24000,
+        get sampleRate(): number {
+          return rate
+        },
         async *[Symbol.asyncIterator](): AsyncGenerator<Pcm> {
-          if (!entry) throw unavailable(provider)
+          if (!entry && provider !== 'sherpa') throw unavailable(provider)
           // Register only once iteration starts; an un-iterated stream leaks nothing.
           const ac = new AbortController()
           const external = opts.signal
@@ -167,7 +204,9 @@ export function createTtsService(): TtsService {
               if (external.aborted) ac.abort()
               else external.addEventListener('abort', onExternal, { once: true })
             }
-            yield* run(text, opts, ac)
+            yield* run(text, opts, ac, (r) => {
+              rate = r
+            })
           } finally {
             inflight.delete(ac)
             external?.removeEventListener('abort', onExternal)

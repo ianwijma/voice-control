@@ -12,6 +12,9 @@ import type {
   SettingsStore,
 } from '../../shared/contracts'
 
+import { sherpaCatalog } from './catalog-sherpa'
+import type { DownloadsService } from './downloads'
+
 const CARTESIA_URL = 'https://api.cartesia.ai'
 const CARTESIA_VERSION = '2026-08-14'
 const VOICE_PAGE = 100
@@ -185,6 +188,7 @@ const TTS_PROVIDER_IDS = (Object.keys(TTS_PROVIDERS) as KeyProvider[])
 export function createCatalogService(deps: {
   settings: SettingsStore
   engines: Record<AiCli, CleanupEngine>
+  downloads?: DownloadsService
 }): CatalogService {
   // Cartesia entries remember which key they were loaded with; a changed key is a miss.
   const cache = new Map<string, CatalogItem[]>()
@@ -258,13 +262,18 @@ export function createCatalogService(deps: {
       const wants = (p: string): boolean => query.provider === undefined || query.provider === p
       switch (query.kind) {
         case 'stt-model':
-          return wants('deepgram') ? DEEPGRAM_MODELS.map((i) => ({ ...i })) : []
+          return [
+            ...(wants('sherpa') && deps.downloads ? sherpaCatalog(query.kind, deps.downloads) : []),
+            ...(wants('deepgram') ? DEEPGRAM_MODELS.map((i) => ({ ...i })) : []),
+          ]
         case 'tts-model': {
+          if (query.provider === 'sherpa') return []
           const ids = TTS_PROVIDER_IDS.filter((p) => wants(p))
           const lists = await Promise.all(ids.map((p) => ttsModels(p, refresh)))
           return lists.flat()
         }
         case 'tts-voice': {
+          if (query.provider === 'sherpa' && deps.downloads) return sherpaCatalog(query.kind, deps.downloads)
           const ids = TTS_PROVIDER_IDS.filter((p) => wants(p))
           const lists = await Promise.all(ids.map((p) => ttsVoices(p, refresh)))
           return lists.flat()

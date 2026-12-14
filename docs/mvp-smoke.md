@@ -52,3 +52,23 @@ Setup: `pnpm start`, open Settings, save Deepgram and Cartesia keys. The default
    - Also: switch back to "Press to toggle": the shortcut toggles again.
    - Automated (2026-12-14, injected keys through Mutter into a test window, `fixtures/hello.wav` as mic, existing portal grant of the S1 app id): hold 8 s -> cleaned text pasted 1.8 s after release, clipboard restored; tap -> idle, nothing pasted. Not proven: a physical key press, the consent dialog click, the real app id.
 12. Hold to talk on X11 and macOS (unverified, decision 24): run the manual checks in `apps/desktop/src/main/platform/README.md` ("Hold to talk").
+
+## Local providers (V3, sherpa): needs ears and a live mic
+
+Setup: Settings, set speech-to-text and text-to-speech providers to Local, press Get on Parakeet v2 and on a voice, wait until installed. Then disconnect the network (airplane mode).
+
+13. Offline dictation, live mic
+    - Press the dictation shortcut, say a sentence, press it again.
+    - Pass: the raw text appears in the field within about a second after you stop (clean-up needs the network: expect the raw text, or a short clean-up error, not a hang).
+14. Offline read-aloud, by ear
+    - Select a paragraph, press the read-aloud shortcut.
+    - Pass: you hear it with no network, first audio within about a second, pause, resume and Esc work.
+15. Voice quality
+    - Try `en_US-lessac-medium` (Piper) and a Kokoro voice.
+    - Pass: both are clear; Kokoro sounds more natural, Piper starts faster.
+16. Not downloaded
+    - Pick a voice you have not downloaded, press the read-aloud shortcut.
+    - Pass: the pill says "local model not downloaded" and hides itself.
+17. Download cancel
+    - Press Get on a large voice, then Cancel.
+    - Pass: the row goes back to Get, nothing half-installed remains in `<userData>/models/tts`.

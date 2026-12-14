@@ -892,6 +892,34 @@ textarea.field {
   color: var(--ink-3);
   font-size: 11.5px;
 }
+.item .t small.err {
+  color: var(--bad, #ff7a7a);
+}
+.item .btn.sm {
+  flex: none;
+}
+.dl {
+  margin-top: 5px;
+}
+.dl i {
+  display: block;
+  height: 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.dl i b {
+  display: block;
+  height: 100%;
+  width: var(--w, 0%);
+  background: var(--ui);
+  border-radius: 4px;
+  box-shadow: 0 0 8px var(--ui);
+}
+.dl small {
+  display: block;
+  margin-top: 3px;
+}
 .item .tick {
   color: var(--ok);
   width: 16px;

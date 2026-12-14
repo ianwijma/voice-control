@@ -10,6 +10,7 @@
     "dev": "electron-vite dev -- --ozone-platform=x11 --no-sandbox",
     "build": "electron-vite build",
     "task": "bin/start --dev-task",
+    "test": "vitest run",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json"
   },
   "dependencies": {
@@ -20,9 +21,13 @@
     "@pva/core": "workspace:*",
     "@pva/protocol": "workspace:*",
     "@pva/stt-deepgram": "workspace:*",
+    "@pva/stt-sherpa": "workspace:*",
     "@pva/tts-cartesia": "workspace:*",
     "@pva/tts-elevenlabs": "workspace:*",
+    "@pva/tts-sherpa": "workspace:*",
     "effect": "catalog:",
+    "sherpa-onnx-node": "2.0.4",
+    "sherpa-onnx-node-v1": "npm:sherpa-onnx-node@1.13.8",
     "uiohook-napi": "^1.5.5",
     "ws": "catalog:",
     "zod": "catalog:"
@@ -33,6 +38,7 @@
     "electron": "catalog:",
     "electron-vite": "catalog:",
     "typescript": "catalog:",
-    "vite": "catalog:"
+    "vite": "catalog:",
+    "vitest": "catalog:"
   }
 }

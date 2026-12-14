@@ -23,6 +23,7 @@ import { emitCommand } from './commands'
 import type { HoldShortcut } from './platform/hold'
 import { startTurnTyper, type TurnTyper } from './platform/turn-typer'
 import type { Services } from './services'
+import { NOT_DOWNLOADED, sherpaSttInstalled, sherpaTtsInstalled } from './services/sherpa-installed'
 
 export interface OrchestratorDeps {
   services: Services
@@ -139,18 +140,22 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     let apiKey: string
     try {
       s = await store.get()
-      apiKey = await store.getKey('deepgram')
+      apiKey = s.stt.provider === 'sherpa' ? '' : await store.getKey('deepgram')
     } catch (e) {
       sttFail(`Settings unavailable: ${errMsg(e)}`)
       return
     }
-    if (apiKey === '') {
+    if (s.stt.provider === 'sherpa' && !sherpaSttInstalled(s.stt.model)) {
+      sttFail(NOT_DOWNLOADED)
+      return
+    }
+    if (s.stt.provider !== 'sherpa' && apiKey === '') {
       sttFail('No Deepgram API key')
       return
     }
     let sess: SttSession
     try {
-      sess = services.stt.start({ apiKey, model: s.stt.model })
+      sess = services.stt.start({ apiKey, model: s.stt.model, provider: s.stt.provider })
     } catch (e) {
       sttFail(errMsg(e))
       return
@@ -442,6 +447,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       return
     }
     if (!current()) return
+    if (s.tts.provider === 'sherpa' && !sherpaTtsInstalled(s.tts.voice)) {
+      ttsError(NOT_DOWNLOADED, false)
+      return
+    }
     const keyed = TTS_KEY_PROVIDERS[s.tts.provider]
     if (keyed && apiKey === '') {
       ttsError(`No ${keyed.name} API key`, false)

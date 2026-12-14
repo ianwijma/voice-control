@@ -1,5 +1,6 @@
 // Lane P1: Electron main entry (windows, tray, IPC, single instance). P3 replaces the command handlers.
 import { dirname, join } from 'node:path'
+import { cleanPartials } from '@pva/stt-sherpa'
 import { fileURLToPath } from 'node:url'
 import {
   app,
@@ -22,6 +23,7 @@ import {
   type PickFolderRequest,
   type KeySetRequest,
   type MainToRenderer,
+  type ModelRequest,
   type Pcm,
   type RendererToMain,
   type Settings,
@@ -35,6 +37,7 @@ import type { DevContext, DevTask } from './dev/types'
 import { createOrchestrator, type Orchestrator } from './orchestrator'
 import { createHoldShortcut, type HoldShortcut } from './platform/hold'
 import { createServices, type Services } from './services'
+import { warmLocalStt } from './services/stt'
 
 const log = (msg: string): void => {
   console.log(`[vc] ${msg}`)
@@ -287,12 +290,21 @@ function main(): void {
     }
 
     // Services built once, held for P3 wiring.
-    services = createServices()
+    services = createServices({
+      onModelProgress: (p) => {
+        const win = windows.settings
+        if (win && !win.isDestroyed()) win.webContents.send(IPC.modelsProgress, p)
+      },
+    })
     const svc = services
     // Dev tasks run beside the real app: do not touch its global shortcut bindings.
     // A failing or hanging init must not block the windows or queued commands.
     if (!isDevTask) {
-      const timeout = new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 5000))
+      // Real instance only (dev tasks run beside a live app): drop leftovers before any download IPC exists.
+      for (const kind of ['stt', 'tts'] as const) {
+        await cleanPartials(svc.downloads.modelDir(kind)).catch(() => {})
+      }
+      const timeout =new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 5000))
       try {
         const r = await Promise.race([svc.platform.init(), timeout])
         if (r === 'timeout') log('platform.init timed out after 5 s; continuing')
@@ -318,8 +330,10 @@ function main(): void {
         win.webContents.send(IPC.settingsChanged, saved)
       }
       orchestrator?.applySettings(saved)
+      warmLocalStt(saved)
       return saved
     })
+    if (!isDevTask) void svc.settings.get().then(warmLocalStt, () => {})
     ipcMain.handle(IPC.catalogList, (_e, q: CatalogQuery) => svc.catalog.list(q))
     ipcMain.handle(IPC.keysSet, (_e, r: KeySetRequest) => svc.settings.setKey(r.provider, r.key))
     ipcMain.handle(IPC.keysStatus, () => svc.settings.keyStatus())
@@ -355,6 +369,18 @@ function main(): void {
       // The hold binding is released too while the shortcut recorder is open.
       void hold?.pause(paused).catch((err: unknown) => log(`hold.pause failed: ${String(err)}`))
       return svc.platform.pauseShortcuts(paused)
+    })
+    ipcMain.handle(IPC.modelsDownload, async (_e, r: ModelRequest) => {
+      try {
+        await svc.downloads.start(r.kind, r.id)
+        return { ok: svc.downloads.status(r.kind, r.id) === 'installed' }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    })
+    ipcMain.handle(IPC.modelsCancel, (_e, r: ModelRequest) => {
+      svc.downloads.cancel(r.kind, r.id)
+      return { ok: true }
     })
     // P3 orchestration. Main is the only command-bus subscriber; in dev-task
     // mode the task is, so orchestrator and its IPC listeners are skipped there.

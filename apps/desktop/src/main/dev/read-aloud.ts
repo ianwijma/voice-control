@@ -15,18 +15,22 @@ const TEXT_B = 'This second sentence will be stopped early. Nothing after that s
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 export default (async (ctx: DevContext) => {
-  const provider: TtsProviderId = process.env.VC_TTS_PROVIDER === 'elevenlabs' ? 'elevenlabs' : 'cartesia'
+  const settings = await ctx.services.settings.get()
+  // Local sherpa (settings tts.provider = 'sherpa', e.g. via VC_SETTINGS_DIR): no key, voice from settings.
+  const local = settings.tts.provider === 'sherpa'
+  const provider: TtsProviderId = local ? 'sherpa' : process.env.VC_TTS_PROVIDER === 'elevenlabs' ? 'elevenlabs' : 'cartesia'
   const keyProvider: KeyProvider = provider === 'elevenlabs' ? 'elevenlabs' : 'cartesia'
   const envVar = provider === 'elevenlabs' ? 'ELEVENLABS_API_KEY' : 'CARTESIA_API_KEY'
-  const apiKey = process.env[envVar] || (await ctx.services.settings.getKey(keyProvider).catch(() => ''))
-  if (!apiKey) {
+  const apiKey = local ? '' : process.env[envVar] || (await ctx.services.settings.getKey(keyProvider).catch(() => ''))
+  if (!local && !apiKey) {
     ctx.log(`ERROR no ${provider} key: set ${envVar} or save one in settings`)
     return
   }
   const speedEnv = Number(process.env.VC_TTS_SPEED ?? '1')
   const speed = Number.isFinite(speedEnv) ? speedEnv : 1
-  const model = process.env.VC_TTS_MODEL ?? ''
-  const voice = process.env.VC_TTS_VOICE ?? ''
+  const model = local ? settings.tts.model : (process.env.VC_TTS_MODEL ?? '')
+  const voice = local ? settings.tts.voice : (process.env.VC_TTS_VOICE ?? '')
+  const ttsOpts = { provider, apiKey, model, voice, speed }
   ctx.log(`provider=${provider} speed=${speed} model=${model || '(default)'} voice=${voice || '(default)'}`)
 
   const t0 = Date.now()
@@ -78,13 +82,17 @@ export default (async (ctx: DevContext) => {
     signal: AbortSignal,
     stats: { firstMs: number; bytes: number; sampleRate: number; stopForwarding: boolean; errName: string },
   ): Promise<void> {
-    const stream = ctx.services.tts.speak(text, { provider, apiKey, model, voice, speed, signal })
+    const stream = ctx.services.tts.speak(text, { ...ttsOpts, signal })
     stats.sampleRate = stream.sampleRate
     const start = Date.now()
+    let chunks = 0
     try {
       for await (const pcm of stream) {
+        // A local engine's rate is known only after it loaded (first chunk).
+        stats.sampleRate = stream.sampleRate
         if (stats.firstMs < 0) stats.firstMs = Date.now() - start
         stats.bytes += pcm.byteLength
+        chunks++
         if (stats.stopForwarding) continue
         ctx.send('tts-overlay', 'tts:pcm', { pcm, sampleRate: stream.sampleRate, end: false })
       }
@@ -93,7 +101,9 @@ export default (async (ctx: DevContext) => {
       }
     } catch (e) {
       stats.errName = e instanceof Error ? e.name : String(e)
+      if (stats.errName !== 'AbortError') ctx.log(`forward error: ${e instanceof Error ? e.message : String(e)}`)
     }
+    ctx.log(`forwarded chunks=${chunks} bytes=${stats.bytes} sampleRate=${stats.sampleRate}`)
   }
 
   // ---- Run A: pause / resume / full ----
@@ -173,7 +183,7 @@ export default (async (ctx: DevContext) => {
     const probe = new AbortController()
     let probeErr = 'normally'
     try {
-      for await (const _ of ctx.services.tts.speak(TEXT_B, { provider, apiKey, model, voice, speed, signal: probe.signal })) {
+      for await (const _ of ctx.services.tts.speak(TEXT_B, { ...ttsOpts, signal: probe.signal })) {
         probe.abort()
       }
     } catch (e) {

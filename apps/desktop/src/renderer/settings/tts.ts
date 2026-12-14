@@ -43,7 +43,8 @@ function ttsPickerConfig(): PickerConfig {
     badge: providerBadge,
     name: providerName,
     currentProvider: (s) => s.tts.provider,
-    providers: () => railOrder(['cartesia', 'elevenlabs'], Object.keys(models)),
+    providers: () => railOrder(['sherpa', 'cartesia', 'elevenlabs'], Object.keys(models)),
+    local: 'tts',
     async load(provider, refresh) {
       if (refresh || !modelsLoaded) {
         models = groupByProvider(await catalog({ kind: 'tts-model' }, refresh))
@@ -60,6 +61,8 @@ function ttsPickerConfig(): PickerConfig {
       )
       const m = model ?? ''
       for (const v of voices) voiceNames.set(voiceKey(provider, m, v.id), v.name)
+      // Local voices have no provider default: every voice is a model to download.
+      if (provider === 'sherpa') return voices
       return [{ provider, id: '', name: 'Provider default', meta: 'voice chosen by the provider' }, ...voices]
     },
     notice: (provider) => missingKeyNotice(provider, 'tts-keys'),
@@ -87,7 +90,7 @@ function ttsPickerConfig(): PickerConfig {
         s.tts.voice === ''
           ? 'Default voice'
           : (voiceNames.get(voiceKey(s.tts.provider, s.tts.model, s.tts.voice)) ?? s.tts.voice)
-      return { title: providerName(s.tts.provider), parts: [s.tts.model, voice] }
+      return { title: providerName(s.tts.provider), parts: [s.tts.model, voice].filter((p) => p !== '') }
     },
     isCurrent: (s, row) =>
       row.provider === s.tts.provider && (browse[row.provider] ?? '') === s.tts.model && row.id === s.tts.voice,
