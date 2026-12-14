@@ -48,3 +48,6 @@ Append only. Confirmed by the user.
 | 42 | 2026-12-14 | Hold-to-talk has no maximum hold time, also on X11 and macOS. | `docs/decisions.md` |
 | 43 | 2026-12-14 | Local read-aloud offers all 62 voice presets (26 Piper, 36 Kokoro), downloaded on demand. | `packages/tts-sherpa` |
 | 44 | 2026-12-14 | When there is no network, AI clean-up is skipped: the raw text is inserted right away and the pill shows the error state. No 20 s timeout wait. | `apps/desktop/src/main/orchestrator.ts` |
+| 45 | 2026-12-14 | Releases follow the pr-reviewer process: a manual "Release" GitHub Action on `main` with dry run on by default (plan and checks, version bump + tag `vX.Y.Z`, package, GitHub release with generated notes and `SHA256SUMS`). The first release is `v0.1.0`. | `.github/workflows/release.yml` |
+| 46 | 2026-12-14 | Release targets: Linux x64 and macOS (unsigned, untested until the Mac checks are done). | `.github/workflows/release.yml` |
+| 47 | 2026-12-14 | Linux ships as `.deb` (installs the AppArmor sandbox profile of row 27 and the `.desktop` file) and as AppImage. | `apps/desktop/` |
