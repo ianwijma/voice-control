@@ -91,9 +91,11 @@ export default (async (ctx) => {
             pasted++
             ctx.log(`TURN ${pasted} pasted t=${Math.round(performance.now() - t0)}`)
             if (pasted === copyAt) {
-              await sleep(400) // let the target app read the clipboard first
-              await clipboard.writeText(copyText)
-              ctx.log(`COPY simulated user copy after turn ${pasted}`)
+              // Outside the clipboard lock (not awaited), like a real copy in another app.
+              void sleep(400).then(() => {
+                clipboard.writeText(copyText)
+                ctx.log(`COPY simulated user copy after turn ${pasted}`)
+              })
             }
           },
           clean: async (t) => ({ text: t, failed: null }),

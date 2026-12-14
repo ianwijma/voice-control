@@ -35,7 +35,9 @@ export function createWaylandPlatform(): Platform {
   const bindings = new Map<ShortcutId, string>()
   let paused = false
   const pasteKey = (): Promise<void> => sendChord(['shift', 'insert'])
-  // Test-only: leave GNOME bindings alone (another app instance on the same desktop owns them).
+  // TEST-ONLY (VC_TEST_NO_GNOME_BINDINGS=1, never set in normal use). GNOME shortcuts are one shared
+  // dconf list per user, and init/dispose delete every voice-control entry in it. A test run would
+  // therefore overwrite the shortcuts of another running instance, so tests skip all binding work.
   // Drive the test instance with second-instance flags (`voice-control --toggle-stt`) instead.
   const noBindings = process.env['VC_TEST_NO_GNOME_BINDINGS'] === '1'
 

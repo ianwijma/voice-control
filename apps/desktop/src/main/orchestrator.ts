@@ -51,7 +51,6 @@ const TTS_ERROR_HIDE_MS = 2000
 const DONE_HIDE_MS = 800
 const MIC_STOP_WAIT_MS = 3000
 const CLEANUP_TIMEOUT_MS = 20_000
-const FLASH_MS = 1500
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -86,6 +85,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   let micStopped: (() => void) | null = null
   // Type-as-you-go: the per-dictation turn inserter, its run id and the first clean-up failure reason.
   let typer: TurnTyper | null = null
+  // The typer sttFinish is waiting on (already detached from `typer`); quit must still cancel it.
+  let finishingTyper: TurnTyper | null = null
   let sttRun = 0
   let typerCleanupFailure: string | null = null
 
@@ -156,22 +157,16 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       }
       if (typeof engine.warm === 'function') engine.warm(cleanupOpts(s))
     }
+    const myRun = ++sttRun
     if (s.stt.insertMode === 'type') {
-      const myRun = ++sttRun
       typerCleanupFailure = null
-      // D38 in type mode: the raw turn is inserted and the failure is remembered; the pill shows
-      // the error at the end of the dictation. No flash while listening: any non-listening pill
-      // state stops the mic in the overlay (renderer/boot/stt-overlay.ts), which would drop speech.
-      // While processing (mic already off) it flashes briefly, then goes back to processing.
+      // D38 in type mode: the raw turns are inserted and the failure is remembered; the pill shows
+      // the error once, at the end of the dictation, after the last insert. No pill change before
+      // that: any non-listening state stops the mic in the overlay (renderer/boot/stt-overlay.ts).
       const flash = (reason: string): void => {
         if (sttRun !== myRun || (sttPhase !== 'listening' && sttPhase !== 'processing')) return
         typerCleanupFailure ??= reason
         log('cleanup failed, inserted raw')
-        if (sttPhase !== 'processing') return
-        sttSend({ state: 'error', message: `Not cleaned up: ${reason}` })
-        setTimeout(() => {
-          if (sttRun === myRun && sttPhase === 'processing') sttSend({ state: 'processing' })
-        }, FLASH_MS)
       }
       const myTyper = startTurnTyper({
         pasteKey: () => platform.pasteKey(),
@@ -231,8 +226,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     const myTyper = typer
     if (myTyper) {
       typer = null
-      const r = await myTyper.finish()
-      setSttPhase('idle')
+      finishingTyper = myTyper
+      let r: Awaited<ReturnType<TurnTyper['finish']>>
+      try {
+        r = await myTyper.finish()
+      } finally {
+        if (finishingTyper === myTyper) finishingTyper = null
+        setSttPhase('idle')
+      }
       if (r.error) {
         log(`paste failed: ${r.error.message}`)
         sttSend({ state: 'error', message: `Paste failed: ${r.error.message}` })
@@ -645,8 +646,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       ttsEnd()
       session?.cancel()
       session = null
-      void typer?.cancel()
+      // Quit waits for the clipboard restore (index.ts caps the wait at 3 s).
+      const typerEnds = [typer, finishingTyper].map((t) => t?.cancel())
       typer = null
+      finishingTyper = null
       micStopped = null
       if (sttHideTimer) clearTimeout(sttHideTimer)
       if (ttsHideTimer) clearTimeout(ttsHideTimer)
@@ -659,7 +662,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           delete registered[id]
         }
       })
-      await Promise.all([shortcutChain, escChain])
+      await Promise.all([shortcutChain, escChain, ...typerEnds])
     },
   }
 }

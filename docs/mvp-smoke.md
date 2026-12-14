@@ -35,7 +35,7 @@ Setup: `pnpm start`, open Settings, save Deepgram and Cartesia keys. The default
    - Pass: each sentence appears about when you finish it (while you are still dictating), in order, separated by one space; accents such as é ö — survive; the pill says done.
    - Pass: your previous clipboard text is back afterwards. Copy something else mid-dictation: that newer copy is what you have afterwards.
    - Repeat with clean-up on: each sentence is cleaned and appears with some lag per turn.
-   - Break clean-up (wrong model name in Settings): sentences still appear raw and the pill shows "Not cleaned up: ..." briefly, dictation continues.
+   - Break clean-up (wrong model name in Settings): sentences still appear raw and the rest of the turns are inserted raw without trying clean-up again, and the pill shows "Not cleaned up: ..." once, after the last insert (not while dictating).
 10. After quitting
    - Quit from the tray, run `dconf list /org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/`.
    - Pass: no `voice-control-*` entries remain.
