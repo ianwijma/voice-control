@@ -1,6 +1,7 @@
 // Lane G: Codex clean-up dev task. Run: pnpm task codex [--model <id>] [--reasoning <level>] [--runs N] [--config-dir <dir>]
 // Detects the CLI, prints the model list, cleans sample sentences (1 cold + N warm runs) and prints wall-clock ms.
 // Never prints auth data; CODEX_HOME is only used if --config-dir is given.
+import { execFile } from 'node:child_process'
 import { REASONING_ORDER, type CleanupOptions, type ReasoningLevel } from '../../shared/contracts'
 import type { DevTask } from './types'
 
@@ -72,11 +73,18 @@ export default (async (ctx) => {
   // Abort path: must reject with an AbortError.
   const ac = new AbortController()
   const p = codex.clean(SAMPLE, { ...opts, signal: ac.signal })
-  setTimeout(() => ac.abort(), 300)
+  setTimeout(() => ac.abort(), 1500)
   try {
     await p
     ctx.log('abort check: FAIL (resolved)')
   } catch (e) {
     ctx.log(`abort check: ${e instanceof Error && e.name === 'AbortError' ? 'PASS' : `FAIL (${errMsg(e)})`}`)
   }
+  // No codex process (wrapper or binary) of ours may remain after the abort.
+  await new Promise<void>((r) => setTimeout(r, 2500))
+  const left = await new Promise<string>((resolve) =>
+    execFile('pgrep', ['-f', 'vc-codex-'], (_e, out) => resolve(out.trim())),
+  )
+  ctx.log(`leftover codex processes after abort: ${left === '' ? 0 : left.split('\n').length}`)
+  ctx.log(`models after runs: ${(await codex.listModels(configDir)).map((m) => `${m.id}[${(m.reasoningLevels ?? []).join(',')}]`).join(' ')}`)
 }) satisfies DevTask

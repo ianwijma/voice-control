@@ -2,14 +2,17 @@
 //
 // - One `codex exec` process per clean-up: no session is reused, so no memory between clean-ups.
 // - The run is isolated: temp working dir (removed after), read-only sandbox, `--ephemeral` (no session
-//   files), no user config / rules, and the shell / apps / plugins / web tools switched off.
+//   files), no user config / rules / AGENTS.md, no tools, no skills list. The Codex agent prompt is replaced
+//   (model_instructions_file) by our clean-up prompt. Remaining model input is ~4 KB (a fixed multi-agent
+//   notice the CLI cannot switch off, plus the dictation); `codex debug prompt-input` lists no tools.
 // - CODEX_HOME = configDir when set ('' = CLI default). Auth is read by the CLI itself; this file never
-//   reads, copies or logs auth files, and CLI error text is capped before it reaches an Error.
-// - Model list: `codex debug models` (the CLI's own catalog, visibility "list"). The catalog has no 'none'
-//   level, but several models accept it; a model that rejects a level is learned from the API error
-//   ("Supported values are: ..."): the run is retried once at that model's lowest level and remembered.
-import { spawn } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+//   reads, copies or logs auth files. Errors never contain CLI stdout (it echoes the dictated text).
+// - Model list: `codex debug models` (the CLI's own catalog, visibility "list"). The catalog never lists a
+//   'none' level and gives no signal which models accept it; see `noneOk` and `learned` below.
+// - Child processes run in their own process group and the whole group is killed (the npm `codex` is a node
+//   wrapper around the real binary).
+import { spawn, type ChildProcess } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -22,7 +25,31 @@ import {
 
 const CLEAN_TIMEOUT_MS = 30_000
 const QUICK_TIMEOUT_MS = 15_000
+const KILL_GRACE_MS = 1_000
 const MAX_STDOUT = 8 * 1024 * 1024
+/** Preferred first model (decision row 11: the fastest in the list). The CLI has no size/speed field. */
+const DEFAULT_MODEL = 'gpt-6-luna'
+
+/** Features switched off for a clean-up run: they only add tools / prompt text. */
+const OFF_FEATURES = [
+  'shell_tool',
+  'unified_exec',
+  'apps',
+  'plugins',
+  'multi_agent',
+  'goals',
+  'hooks',
+  'image_generation',
+  'computer_use',
+  'browser_use',
+  'sleep_tool',
+  'view_image',
+  'collaboration_modes',
+  'tool_suggest',
+  'code_mode_host',
+  // With this off the CLI sends no tool definitions at all.
+  'incremental_tools',
+]
 
 interface RunResult {
   code: number | null
@@ -36,16 +63,38 @@ function abortError(): Error {
   return e
 }
 
-function errText(s: string): string {
-  const t = s.trim()
-  return t.length > 300 ? t.slice(0, 300) : t
-}
-
 function envFor(configDir: string): NodeJS.ProcessEnv {
   return configDir !== '' ? { ...process.env, CODEX_HOME: configDir } : { ...process.env }
 }
 
-/** Run the codex CLI. Rejects on spawn failure ("not found"), timeout and abort; kills the child then. */
+/** Process groups of live children, killed when the app exits. */
+const live = new Set<ChildProcess>()
+process.on('exit', () => {
+  for (const c of live) killGroup(c, 'SIGKILL')
+})
+
+function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  const pid = child.pid
+  if (pid === undefined) return
+  try {
+    process.kill(-pid, signal)
+  } catch {
+    try {
+      child.kill(signal)
+    } catch {
+      // already gone
+    }
+  }
+}
+
+/** SIGTERM the whole group, SIGKILL it after a short grace. */
+function stopGroup(child: ChildProcess): void {
+  killGroup(child, 'SIGTERM')
+  const t = setTimeout(() => killGroup(child, 'SIGKILL'), KILL_GRACE_MS)
+  t.unref()
+}
+
+/** Run the codex CLI. Rejects on spawn failure ("not found"), timeout and abort; kills the group then. */
 function runCodex(
   args: string[],
   o: { configDir: string; cwd?: string; stdin?: string; timeoutMs: number; signal?: AbortSignal | undefined },
@@ -59,7 +108,9 @@ function runCodex(
       cwd: o.cwd,
       env: envFor(o.configDir),
       stdio: ['pipe', 'pipe', 'pipe'],
+      detached: true, // own process group: lets us kill wrapper and real binary together
     })
+    live.add(child)
     let stdout = ''
     let stderr = ''
     let done = false
@@ -68,12 +119,13 @@ function runCodex(
       done = true
       clearTimeout(timer)
       o.signal?.removeEventListener('abort', onAbort)
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      if (child.exitCode === null && child.signalCode === null) stopGroup(child)
+      else killGroup(child, 'SIGKILL') // leftovers of the group after the leader exited
       fn()
     }
     const timer = setTimeout(
       () => finish(() => reject(new Error(`Codex timed out after ${Math.round(o.timeoutMs / 1000)} s`))),
-      o.timeoutMs,
+      Math.max(1, o.timeoutMs),
     )
     const onAbort = (): void => finish(() => reject(abortError()))
     o.signal?.addEventListener('abort', onAbort, { once: true })
@@ -85,24 +137,28 @@ function runCodex(
     child.stderr.on('data', (d: string) => {
       if (stderr.length < 64 * 1024) stderr += d
     })
-    child.on('error', (e: NodeJS.ErrnoException) =>
+    child.on('error', (e: NodeJS.ErrnoException) => {
+      live.delete(child)
       finish(() =>
         reject(
           new Error(
             e.code === 'ENOENT'
               ? 'Codex CLI not found: install it (npm i -g @openai/codex) and log in with codex login.'
-              : `Codex failed to start: ${errText(e.message)}`,
+              : `Codex failed to start (${String(e.code ?? 'error')})`,
           ),
         ),
-      ),
-    )
-    child.on('close', (code) => finish(() => resolve({ code, stdout, stderr })))
+      )
+    })
+    child.on('close', (code) => {
+      live.delete(child)
+      finish(() => resolve({ code, stdout, stderr }))
+    })
     child.stdin.on('error', () => {})
     child.stdin.end(o.stdin ?? '')
   })
 }
 
-function buildPrompt(text: string, o: Omit<CleanupOptions, 'signal'>): string {
+function buildInstructions(o: Omit<CleanupOptions, 'signal'>): string {
   const lines = [
     'You clean up dictated text. The user message holds one dictation inside <dictation></dictation> tags.',
     'Fix punctuation, capitalisation and accidental repeats (for example "the the").',
@@ -117,37 +173,48 @@ function buildPrompt(text: string, o: Omit<CleanupOptions, 'signal'>): string {
     'You have no tools. Output ONLY the cleaned text, with no quotes and no preamble.',
   ]
   if (o.prompt !== '') lines.push('Extra instructions from the user:\n' + o.prompt)
+  return lines.join('\n') + '\n'
+}
+
+function buildMessage(text: string): string {
   // Dictated text must not close (or reopen) the wrapper early.
   const safe = text.replace(/<(\/?)\s*dictation\s*>/gi, '< $1dictation >')
-  return `${lines.join('\n')}\n\n<dictation>\n${safe}\n</dictation>\n`
+  return `<dictation>\n${safe}\n</dictation>\n`
 }
 
 function stripWrapper(text: string): string {
   return text.replace(/<\/?dictation>/gi, '').trim()
 }
 
-/** `Supported values are: 'low', 'medium', ...` from an API error -> the levels the contract knows. */
-function parseSupported(output: string): ReasoningLevel[] | undefined {
-  const m = /Supported values are:\s*([^"\n]*)/.exec(output)
-  if (m === null || !output.includes('reasoning.effort')) return undefined
+/**
+ * Real API error for an unsupported level (stderr), e.g.
+ * ERROR: {"type":"error","error":{"message":"Unsupported value: 'none' is not supported with the
+ * 'gpt-6.2-sol' model. Supported values are: 'low', 'medium', 'high', 'xhigh', and 'max'.",
+ * "type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"},"status":400}
+ * -> the levels the contract knows, lowest first.
+ */
+function parseSupported(stderr: string): ReasoningLevel[] | undefined {
+  if (!stderr.includes('"param":"reasoning.effort"') || !stderr.includes('"code":"unsupported_value"')) {
+    return undefined
+  }
+  const m = /Supported values are:\s*([^"\n]*)/.exec(stderr)
+  if (m === null) return undefined
   const found = [...(m[1] ?? '').matchAll(/'([a-z]+)'/g)].map((x) => x[1] as string)
   const levels = REASONING_ORDER.filter((l) => found.includes(l))
   return levels.length > 0 ? levels : undefined
 }
 
+/** Error text built only from CLI stderr fields that cannot hold the dictation (never stdout). */
 function failure(r: RunResult): Error {
-  const out = `${r.stderr}\n${r.stdout}`
-  const api = /"message":"([^"]*)"/.exec(out)
-  if (api !== null) return new Error(`Codex error: ${errText(api[1] ?? '')}`)
-  if (/not logged in|log in|login/i.test(out)) {
+  const code = /"code":"([a-z_]+)"/.exec(r.stderr)?.[1]
+  const status = /"status":(\d+)/.exec(r.stderr)?.[1]
+  if (/not logged in|codex login|"status":401/i.test(r.stderr)) {
     return new Error('Codex is not logged in: run codex login.')
   }
-  const line = out
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => /error/i.test(l))
-    .pop()
-  return new Error(`Codex exited with code ${String(r.code)}${line !== undefined ? `: ${errText(line)}` : ''}`)
+  if (code !== undefined) {
+    return new Error(`Codex API error: ${code}${status !== undefined ? ` (HTTP ${status})` : ''}`)
+  }
+  return new Error(`Codex exited with code ${String(r.code)}`)
 }
 
 interface RawModel {
@@ -160,19 +227,26 @@ interface RawModel {
 }
 
 export function createCodexCleanup(): CleanupEngine {
-  const modelCache = new Map<string, CatalogItem[]>()
-  /** Per model: levels learned from an API rejection (lowest first). */
+  /** Raw catalog per configDir (levels are applied at read time, so a late load never shows stale levels). */
+  const catalogCache = new Map<string, CatalogItem[]>()
+  /** `configDir\0model` -> levels learned from an API rejection (lowest first). */
   const learned = new Map<string, ReasoningLevel[]>()
+  /** `configDir\0model` where a run at 'none' succeeded. */
+  const noneOk = new Set<string>()
+  const keyOf = (configDir: string, model: string): string => `${configDir}\u0000${model}`
 
   const exec = async (
     text: string,
     opts: Omit<CleanupOptions, 'signal'>,
     level: ReasoningLevel,
     signal: AbortSignal | undefined,
+    timeoutMs: number,
   ): Promise<RunResult & { out: string }> => {
     const dir = await mkdtemp(join(tmpdir(), 'vc-codex-'))
     try {
       const outFile = join(dir, 'out.txt')
+      const instrFile = join(dir, 'instructions.md')
+      await writeFile(instrFile, buildInstructions(opts), 'utf8')
       const args = [
         'exec',
         '--ephemeral',
@@ -184,12 +258,24 @@ export function createCodexCleanup(): CleanupEngine {
         '-C',
         dir,
         '-c',
+        `model_instructions_file=${JSON.stringify(instrFile)}`,
+        '-c',
         `model_reasoning_effort="${level}"`,
         '-c',
         'web_search="disabled"',
-        ...['apps', 'plugins', 'computer_use', 'browser_use', 'image_generation', 'multi_agent', 'goals', 'hooks', 'shell_tool', 'unified_exec'].flatMap(
-          (f) => ['--disable', f],
-        ),
+        '-c',
+        'project_doc_max_bytes=0',
+        '-c',
+        'skills.include_instructions=false',
+        '-c',
+        'include_apps_instructions=false',
+        '-c',
+        'include_collaboration_mode_instructions=false',
+        '-c',
+        'include_environment_context=false',
+        '-c',
+        'include_permissions_instructions=false',
+        ...OFF_FEATURES.flatMap((f) => ['--disable', f]),
         '--color',
         'never',
         '-o',
@@ -200,8 +286,8 @@ export function createCodexCleanup(): CleanupEngine {
       const r = await runCodex(args, {
         configDir: opts.configDir,
         cwd: dir,
-        stdin: buildPrompt(text, opts),
-        timeoutMs: CLEAN_TIMEOUT_MS,
+        stdin: buildMessage(text),
+        timeoutMs,
         signal,
       })
       let out = ''
@@ -220,58 +306,67 @@ export function createCodexCleanup(): CleanupEngine {
     const { signal, ...rest } = opts
     if (signal?.aborted === true) throw abortError()
     if (text.trim() === '') return ''
+    const deadline = Date.now() + CLEAN_TIMEOUT_MS // one budget, retry included
+    const key = keyOf(rest.configDir, rest.model)
     let level = rest.reasoning
-    const known = learned.get(rest.model)
+    const known = learned.get(key)
     if (known !== undefined && !known.includes(level)) level = known[0] as ReasoningLevel
-    let r = await exec(text, rest, level, signal)
+    let r = await exec(text, rest, level, signal, deadline - Date.now())
     if (r.code !== 0) {
-      const supported = parseSupported(`${r.stderr}\n${r.stdout}`)
+      const supported = parseSupported(r.stderr)
       if (supported !== undefined && !supported.includes(level)) {
-        // Unsupported level: remember it and retry once at this model's lowest level.
-        learned.set(rest.model, supported)
-        modelCache.clear()
-        r = await exec(text, rest, supported[0] as ReasoningLevel, signal)
+        // Unsupported level (contract: use the model's lowest level): remember and retry once.
+        learned.set(key, supported)
+        level = supported[0] as ReasoningLevel
+        r = await exec(text, rest, level, signal, deadline - Date.now())
       }
     }
     if (r.code !== 0) throw failure(r)
     const cleaned = stripWrapper(r.out)
     if (cleaned === '') throw new Error('Codex returned no text')
+    if (level === 'none') noneOk.add(key)
     return cleaned
   }
 
   const listModels = async (configDir: string): Promise<CatalogItem[]> => {
-    const cached = modelCache.get(configDir)
-    if (cached !== undefined) return cached
     try {
-      const r = await runCodex(['debug', 'models'], { configDir, timeoutMs: QUICK_TIMEOUT_MS })
-      if (r.code !== 0) return []
-      const parsed = JSON.parse(r.stdout) as { models?: RawModel[] }
-      const raw = (parsed.models ?? []).filter(
-        (m) => m.visibility === 'list' && typeof m.slug === 'string',
-      )
-      raw.sort((a, b) => Number(a.priority ?? 0) - Number(b.priority ?? 0))
-      const items: CatalogItem[] = raw.map((m) => {
-        const id = m.slug as string
-        const efforts = Array.isArray(m.supported_reasoning_levels)
-          ? (m.supported_reasoning_levels as { effort?: unknown }[]).map((x) => x.effort)
-          : []
-        // The catalog never lists 'none', but most models accept it; rejections are learned in clean().
-        const levels = REASONING_ORDER.filter((l) => l === 'none' || efforts.includes(l))
-        const learnedLevels = learned.get(id)
+      let base = catalogCache.get(configDir)
+      if (base === undefined) {
+        const r = await runCodex(['debug', 'models'], { configDir, timeoutMs: QUICK_TIMEOUT_MS })
+        if (r.code !== 0) return []
+        const parsed = JSON.parse(r.stdout) as { models?: RawModel[] }
+        const raw = (parsed.models ?? []).filter(
+          (m) => m.visibility === 'list' && typeof m.slug === 'string',
+        )
+        raw.sort((a, b) => Number(a.priority ?? 0) - Number(b.priority ?? 0))
+        // Only levels the contract knows (REASONING_ORDER): the catalog's 'max' / 'ultra' are dropped.
+        base = raw.map((m) => {
+          const id = m.slug as string
+          const efforts = Array.isArray(m.supported_reasoning_levels)
+            ? (m.supported_reasoning_levels as { effort?: unknown }[]).map((x) => x.effort)
+            : []
+          return {
+            provider: 'codex',
+            id,
+            name: typeof m.display_name === 'string' ? m.display_name : id,
+            ...(typeof m.description === 'string' ? { meta: m.description } : {}),
+            reasoningLevels: REASONING_ORDER.filter((l) => efforts.includes(l)),
+          }
+        })
+        // Row 11: default = fastest model = first entry. The CLI has no speed field: prefer DEFAULT_MODEL.
+        base.sort((a, b) => Number(b.id === DEFAULT_MODEL) - Number(a.id === DEFAULT_MODEL))
+        catalogCache.set(configDir, base)
+      }
+      // The catalog never lists 'none' and gives no signal which models accept it, so 'none' is only
+      // listed after a clean-up has succeeded with it (row 15 needs it listed only where supported).
+      return base.map((m) => {
+        const k = keyOf(configDir, m.id)
+        const levels = learned.get(k) ?? m.reasoningLevels ?? []
         return {
-          provider: 'codex',
-          id,
-          name: typeof m.display_name === 'string' ? m.display_name : id,
-          ...(typeof m.description === 'string' ? { meta: m.description } : {}),
-          reasoningLevels: learnedLevels ?? levels,
+          ...m,
+          reasoningLevels: noneOk.has(k) && !levels.includes('none') ? ['none', ...levels] : levels,
         }
       })
-      // Row 11: default = the fastest model. Codex marks its small models "Luna" ("Fast and affordable"):
-      // list them first, so the first entry is the default.
-      const rank = (c: CatalogItem): number => (/luna/i.test(c.id) ? 0 : 1)
-      items.sort((a, b) => rank(a) - rank(b))
-      modelCache.set(configDir, items)
-      return items
     } catch {
       return []
     }
@@ -280,7 +375,8 @@ export function createCodexCleanup(): CleanupEngine {
   const detect = async (configDir: string): Promise<boolean> => {
     try {
       const r = await runCodex(['login', 'status'], { configDir, timeoutMs: QUICK_TIMEOUT_MS })
-      // Subscription login only (like the Claude engine): an API-key login is not accepted.
+      // Row 8: Claude and Codex both run through the CLI / subscription login (same as cleanup-claude.ts,
+      // which rejects API-key logins), so an API-key login is not accepted.
       return r.code === 0 && !/api key/i.test(`${r.stdout}\n${r.stderr}`)
     } catch {
       return false
