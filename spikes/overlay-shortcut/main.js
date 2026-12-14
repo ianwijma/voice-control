@@ -13,6 +13,10 @@
 //   --pill-type=<type>       BrowserWindow type experiment (toolbar, notification, splash, dock)
 //   --focusable=true|false   default false
 //   --stt-key / --tts-key / --stop-key   accelerators
+//   --gnome-esc              option B: while reading, add a GNOME custom binding Escape -> this app --stop;
+//                            remove it when reading ends, on quit, SIGINT/SIGTERM, uncaught error, and
+//                            (stale, after a hard crash) at startup
+//   --reassert-top           call setAlwaysOnTop again 100 ms after each show (on-top experiment)
 //   --exit-after=<ms>        quit automatically (test safety)
 //   editor only: --x --y --w --h
 const { app, BrowserWindow, globalShortcut, screen } = require('electron');
@@ -136,9 +140,26 @@ if (role === 'editor') {
     app.on('will-quit', () => { try { helper.stdin.end(); helper.kill(); } catch {} });
   }
 
+  // Option B Esc: a GNOME custom binding that exists only while reading.
+  const gnomeEsc = flag('--gnome-esc');
+  const gk = gnomeEsc ? require('./gnome-keys') : null;
+  const escCommand = `${process.execPath} ${app.getAppPath()} --ozone-platform=x11 --no-sandbox --stop`;
+  function gnomeEscSet(on, why) {
+    const t0 = Date.now();
+    try {
+      if (on) gk.addEntry('esc', 'S1 spike Esc (reading only)', escCommand, 'Escape');
+      else gk.removeEntry('esc');
+      log(`esc binding ${on ? 'added' : 'removed'} (${why}) in ${Date.now() - t0} ms`);
+    } catch (e) { log(`esc binding ${on ? 'add' : 'remove'} FAILED (${why}): ${e.message}`); }
+  }
+
   // Esc is grabbed only while reading, released otherwise.
   function syncEsc() {
     const want = mode === 'reading';
+    if (gnomeEsc) {
+      if (want !== escRegistered) { gnomeEscSet(want, `mode=${mode}`); escRegistered = want; }
+      return;
+    }
     if (helper) {
       if (want !== escRegistered) { helper.stdin.write(want ? 'esc on\n' : 'esc off\n'); escRegistered = want; log(`helper esc ${want ? 'on' : 'off'}`); }
       return;
@@ -196,6 +217,7 @@ if (role === 'editor') {
     if (strategy === 'mapped') { log('pill CONTENT ON'); }
     else if (!pill.isVisible()) pill.showInactive();
     log(`pill bounds=${JSON.stringify(pill.getBounds())}`);
+    if (flag('--reassert-top')) setTimeout(() => { pill.setAlwaysOnTop(true, 'screen-saver'); log(`reassert top -> ${pill.isAlwaysOnTop()}`); }, 100);
   }
   function hidePill() {
     if (!pill) return;
@@ -220,6 +242,14 @@ if (role === 'editor') {
     app.quit();
   } else {
     app.on('second-instance', (_e, args) => handleFlags(args, 'cli'));
+    if (gnomeEsc) {
+      // Primary instance only: clear a binding left by a hard crash, and clear ours on every exit path we can catch.
+      if (gk.ownIds().includes('esc')) gnomeEscSet(false, 'stale at startup');
+      const clear = (why) => { if (escRegistered) { gnomeEscSet(false, why); escRegistered = false; } };
+      app.on('will-quit', () => clear('will-quit'));
+      for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { clear(sig); app.quit(); });
+      process.on('uncaughtException', (e) => { log(`uncaught: ${e.stack}`); clear('uncaughtException'); app.exit(1); });
+    }
     app.whenReady().then(() => {
       log(`ready electron=${process.versions.electron} session=${process.env.XDG_SESSION_TYPE} ozone=${ozone()} features=${app.commandLine.getSwitchValue('enable-features')}`);
       createPill();
