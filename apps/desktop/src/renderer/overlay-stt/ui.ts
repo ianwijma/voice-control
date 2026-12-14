@@ -1,18 +1,12 @@
-// Lane A: STT overlay UI. Stub from P1. Boot (P1) calls this; do not import window.vc here.
+// Lane A: STT overlay UI. Boot (P1) calls this; do not import window.vc here.
 import type { MountSttOverlay } from '../boot/types'
+import { createPill } from '../ui/pill'
 
 export const mountSttOverlay: MountSttOverlay = (root) => {
-  const pill = document.createElement('div')
-  pill.id = 'pill'
-  pill.textContent = 'STT overlay'
-  root.append(pill)
+  const pill = createPill(root, 'stt')
   return {
-    setState: (s) => {
-      pill.textContent = 'STT: ' + s.state
-    },
-    setLevel: () => {},
-    setAccent: (accent) => {
-      pill.style.borderColor = accent
-    },
+    setState: (s) => pill.setState(s.state, s.message),
+    setLevel: (level) => pill.setLevel(level),
+    setAccent: (accent) => pill.wave.setAccent(accent),
   }
 }

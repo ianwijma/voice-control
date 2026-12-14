@@ -7,35 +7,9 @@
       content="default-src 'self'; style-src 'self' 'unsafe-inline'"
     />
     <title>TTS overlay</title>
-    <style>
-      html,
-      body {
-        margin: 0;
-        background: transparent;
-        overflow: hidden;
-        font-family: system-ui, sans-serif;
-      }
-      #pill {
-        box-sizing: border-box;
-        position: absolute;
-        left: 40px;
-        top: 30px;
-        width: 260px;
-        height: 64px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: 32px;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.38);
-        background: #14161c;
-        border: 2px solid #ffb340;
-        color: #fff;
-        font-size: 14px;
-      }
-    </style>
   </head>
   <body>
-    <!-- P1: keep this script tag; boot wires audio + IPC, then mounts ui.ts -->
+    <!-- P1: keep this script tag; boot wires audio + IPC, then mounts ui.ts (styles: ../ui/glass.css) -->
     <script type="module" src="../boot/tts-overlay.ts"></script>
   </body>
 </html>
