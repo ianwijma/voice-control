@@ -20,9 +20,11 @@
     "@pva/core": "workspace:*",
     "@pva/protocol": "workspace:*",
     "@pva/stt-deepgram": "workspace:*",
+    "@pva/stt-sherpa": "workspace:*",
     "@pva/tts-cartesia": "workspace:*",
     "@pva/tts-elevenlabs": "workspace:*",
     "effect": "catalog:",
+    "sherpa-onnx-node": "2.0.4",
     "uiohook-napi": "^1.5.5",
     "ws": "catalog:",
     "zod": "catalog:"
