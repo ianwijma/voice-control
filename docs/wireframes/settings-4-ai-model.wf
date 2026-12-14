@@ -1,6 +1,6 @@
 style dark
-s 900 810
-b 0 0 900 810
+s 900 470
+b 0 0 900 470
 b 0 0 900 40 .f
 t 16 11 Voice Control - Settings .b
 list 0 40 200 240 Speech-to-text | Text clean-up | Text-to-speech | *AI model
@@ -8,29 +8,28 @@ list 0 40 200 240 Speech-to-text | Text clean-up | Text-to-speech | *AI model
 b 0 190 200 240 .blue
 b 0 190 8 240 .f .blue
 h 230 60 AI model
-n 230 98 Local CLI used for text clean-up. No API key needed here: the CLI is already signed in.
+n 230 98 Local CLIs used for text clean-up. No API key needed here: each CLI is already signed in.
 
-t 230 136 CLI .b
-radio 230 160 450 190 Claude .on
-chip 470 162 640 190 Detected, v0.0.0 .green
-radio 230 204 450 234 Codex
-chip 470 206 640 234 Not found .red
-n 230 252 Path: /usr/local/bin/claude
-btn 230 288 330 332 Re-check .s
-n 346 304 Looks for the CLI on your PATH.
+t 230 132 Local CLIs .b
+t 230 170 Claude .b
+in 296 154 496 198 ~/.claude-work
+btn 504 154 584 198 Browse .s
+chip 594 158 704 194 Detected .green
+btn 714 154 814 198 Re-check .s
 
-t 230 356 Config folder .b
-in 230 380 560 424 ~/.claude-work
-btn 570 380 670 424 Browse .s
-n 230 432 Use this when you have more than one Claude or Codex setup.
+t 230 226 Codex .b
+in 296 210 496 254 ~/.codex-work
+btn 504 210 584 254 Browse .s
+chip 594 214 704 250 Not found .red
+btn 714 210 814 254 Re-check .s
+n 230 264 The model list is loaded from each CLI using this folder.
+n 230 284 Folder is optional. Use it when you have more than one Claude or Codex setup.
 
-b 230 468 870 538 .d .red
-t 244 476 Shown when the chosen CLI is not found: .red
-n 244 502 Install it, sign in, then press Re-check. Text clean-up stays off until then.
-
-t 230 562 Model .b
-sel 230 586 560 630 Claude Haiku 5.5
-n 230 638 Shown for Claude (default). A small, fast model is enough for clean-up.
-t 230 672 Codex model .b
-sel 230 696 560 740 To be chosen .gray
-n 230 748 Shown instead when Codex is selected. Model list comes from the chosen CLI.
+t 230 324 Model .b
+b 230 346 640 390 .r8
+chip 240 354 282 382 Cl
+t 292 360 Claude .b
+t 360 360 Haiku 5.5
+t 450 360 No reasoning
+ico 608 358 628 378 chevron
+n 230 398 One picker for CLI, model and reasoning level. Click to open it (next image).

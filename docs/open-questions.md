@@ -10,5 +10,4 @@ _None._
 
 ## Deferred
 
-- Which Codex model to use as the fast clean-up model.
-- Which ElevenLabs model and voice to use as default.
+_None._

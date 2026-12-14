@@ -1,0 +1,52 @@
+style dark
+s 900 600
+b 0 0 900 600
+b 0 0 900 40 .f
+t 16 11 Voice Control - Settings .b
+list 0 40 200 240 Speech-to-text | Text clean-up | *Text-to-speech | AI model
+
+b 0 140 200 190 .blue
+b 0 140 8 190 .f .blue
+h 230 60 Text-to-speech
+t 230 108 Voice .b
+b 230 130 560 174 .r8 .blue
+chip 240 138 282 166 Ca
+t 292 144 Cartesia .b
+t 366 144 Sample voice 1
+ico 528 142 548 162 chevron
+
+# popover
+b 230 184 870 524 .r12
+l 280 184 280 524
+l 650 184 650 524
+
+# rail: ElevenLabs active, red dot = no key
+ico 242 198 268 224 star
+b 234 240 278 276 PC
+b 234 286 278 322 Mac
+b 234 332 278 368 Ca
+b 230 378 234 414 .f .blue
+b 236 378 278 414 EL .blue
+o 266 383 274 391 .f .red
+
+# list column: no key state
+in 292 194 470 234 Search all voices...
+btn 478 194 552 234 Refresh .s
+l 292 242 552 242
+t 340 300 No ElevenLabs key yet .b
+n 316 330 Add an ElevenLabs API key to use its voices.
+n 316 350 Replies are sent to ElevenLabs to be spoken.
+t 372 390 Open Provider keys > .orange
+
+# preview column
+t 664 196 Preview text .b
+btn 794 192 858 224 Reset .s
+b 662 236 858 420
+t 672 246 Hi, I'm your assistant. .12
+t 672 264 It's twelve degrees and .12
+t 672 282 cloudy, and you have two .12
+t 672 300 meetings this afternoon. .12
+n 662 430 Press Play on a voice
+n 662 448 to hear this text.
+
+n 230 534 A provider without a key shows this message instead of a list. Local providers never need one.

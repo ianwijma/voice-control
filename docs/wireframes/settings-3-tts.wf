@@ -1,6 +1,6 @@
 style dark
-s 900 870
-b 0 0 900 870
+s 900 700
+b 0 0 900 700
 b 0 0 900 40 .f
 t 16 11 Voice Control - Settings .b
 list 0 40 200 240 Speech-to-text | Text clean-up | *Text-to-speech | AI model
@@ -8,38 +8,34 @@ list 0 40 200 240 Speech-to-text | Text clean-up | *Text-to-speech | AI model
 b 0 140 200 190 .blue
 b 0 140 8 190 .f .blue
 h 230 60 Text-to-speech
-t 230 110 Provider .b
-sel 230 134 560 178 Cartesia (hosted)
-menu 580 134 880 284 *Cartesia (hosted) | Piper / Kokoro (local) | ElevenLabs (hosted) | macOS system voice (local, Mac only)
-n 230 186 Dropdown options shown at right.
+t 230 108 Voice .b
+b 230 130 560 174 .r8
+chip 240 138 282 166 Ca
+t 292 144 Cartesia .b
+t 366 144 Sample voice 1
+ico 528 142 548 162 chevron
+n 230 182 One picker for provider, model and voice. Click to open it (next image).
 
-t 230 226 Cartesia settings .b
-n 230 250 Local providers need no API key.
-t 230 280 API key
-in 230 300 560 344 sk-xxxxxxxxxxxxxxxx
-btn 570 300 650 344 Show .s
+t 230 222 Provider keys .b
+chip 230 248 380 276 Cartesia: key set .green
+chip 390 248 580 276 ElevenLabs: no key yet .red
+btn 230 288 360 332 Manage keys .s
+n 372 304 Piper / Kokoro and macOS voice need no key.
 
-t 230 364 Model
-sel 230 384 560 428 sonic-3.6
+t 230 356 Speed
+slider 230 384 520 392 .p50
+t 540 374 1.0x
+n 230 400 0.5x to 2.0x
 
-t 230 448 Voice
-sel 230 468 560 512 voice-1
-btn 570 468 650 512 Play .s
+t 230 440 Global shortcut .b
+in 230 464 450 508 Ctrl + Alt + S
+btn 460 464 580 508 Record .s
+btn 590 464 670 508 Clear .s
+n 230 516 Click Record, then press the key combination. Works in any app.
+n 230 536 While speaking: shortcut again = pause / resume. Esc = stop.
 
-t 230 532 Speed
-slider 230 560 520 568 .p50
-t 540 550 1.0x
-n 230 576 0.5x to 2.0x
-
-t 230 620 Global shortcut .b
-in 230 644 450 688 Ctrl + Alt + S
-btn 460 644 580 688 Record .s
-btn 590 644 670 688 Clear .s
-n 230 696 Click Record, then press the key combination. Works in any app.
-n 230 716 While speaking: shortcut again = pause / resume. Esc = stop.
-
-t 230 756 Overlay colour .b
-b 230 780 274 824 .f .orange
-sel 284 780 560 824 Amber (default)
-btn 570 780 670 824 Pick .s
-n 230 832 Accent of the text-to-speech pill.
+t 230 576 Overlay colour .b
+b 230 600 274 644 .f .orange
+sel 284 600 560 644 Amber (default)
+btn 570 600 670 644 Pick .s
+n 230 652 Accent of the text-to-speech pill.
