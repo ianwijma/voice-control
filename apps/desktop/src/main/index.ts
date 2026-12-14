@@ -37,7 +37,7 @@ import { emitCommand, onCommand, parseCommandFlags } from './commands'
 import type { DevContext, DevTask } from './dev/types'
 import { createOrchestrator, type Orchestrator } from './orchestrator'
 import { createHoldShortcut, type HoldShortcut } from './platform/hold'
-import { needsX11Relaunch, spawnX11Relaunch } from './platform/ozone'
+import { isExtractedAppImage, needsX11Relaunch, spawnX11Relaunch } from './platform/ozone'
 import { createServices, type Services } from './services'
 import { warmLocalStt } from './services/stt'
 
@@ -234,14 +234,37 @@ function main(): void {
 
   // Packaged build on Wayland: restart with --ozone-platform=x11 (the dev launcher does this in a shell script). Done
   // after the lock, so a second `voice-control --toggle-stt` still forwards to the running instance and exits above.
-  if (needsX11Relaunch({ isPackaged: app.isPackaged, platform: process.platform, sessionType: process.env['XDG_SESSION_TYPE'], argv: process.argv })) {
+  const ozone = {
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    sessionType: process.env['XDG_SESSION_TYPE'],
+    argv: process.argv,
+    env: process.env,
+  }
+  if (needsX11Relaunch(ozone)) {
     log('wayland session: restarting with --ozone-platform=x11')
+    // The new process needs the lock. If it cannot be started, take the lock back and carry on in this one.
     app.releaseSingleInstanceLock()
-    spawnX11Relaunch()
-    app.exit(0)
+    spawnX11Relaunch().then(
+      () => app.exit(0),
+      (err: unknown) => {
+        log(`relaunch failed: ${err instanceof Error ? err.message : String(err)}; continuing without --ozone-platform=x11`)
+        if (wantsLock && !app.requestSingleInstanceLock()) app.quit()
+        else start()
+      },
+    )
     return
   }
+  if (isExtractedAppImage(process.env) && needsX11Relaunch({ ...ozone, env: {} })) {
+    log('wayland session: running from an extracted AppImage, not restarting with --ozone-platform=x11; pass it yourself')
+  }
+  start()
+}
 
+// Everything after the lock and the relaunch decision.
+function start(): void {
+  const taskName = devTaskName(process.argv)
+  const isDevTask = taskName !== null
   app.on('second-instance', (_event, argv) => {
     const cmds = parseCommandFlags(argv)
     log(`second-instance: ${cmds.length > 0 ? cmds.join(',') : 'settings'}`)

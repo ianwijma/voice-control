@@ -26,6 +26,13 @@ describe('needsX11Relaunch', () => {
     expect(needsX11Relaunch({ ...base, argv: [...base.argv, '--ozone-platform', 'wayland'] })).toBe(false)
   })
 
+  it('does not relaunch an extracted AppImage (--appimage-extract-and-run), but a mounted one', () => {
+    const appImage = '/home/u/vc.AppImage'
+    expect(needsX11Relaunch({ ...base, env: { APPIMAGE: appImage, APPDIR: '/tmp/appimage_extracted_1' } })).toBe(false)
+    expect(needsX11Relaunch({ ...base, env: { APPIMAGE: appImage, APPDIR: '/tmp/.mount_vcXYZ' } })).toBe(true)
+    expect(needsX11Relaunch({ ...base, env: {} })).toBe(true)
+  })
+
   it('does nothing for a dev task', () => {
     expect(needsX11Relaunch({ ...base, argv: [...base.argv, '--dev-task', 'bundle-check'] })).toBe(false)
     expect(needsX11Relaunch({ ...base, argv: [...base.argv, '--dev-task=bundle-check'] })).toBe(false)
@@ -37,7 +44,6 @@ describe('relaunchCommand', () => {
     expect(relaunchCommand('/opt/voice-control/voice-control', ['/opt/voice-control/voice-control', '--toggle-stt'], {})).toEqual({
       command: '/opt/voice-control/voice-control',
       args: ['--ozone-platform=x11', '--toggle-stt'],
-      env: {},
     })
   })
 
@@ -45,21 +51,7 @@ describe('relaunchCommand', () => {
     expect(
       relaunchCommand('/tmp/.mount_vcXYZ/voice-control', ['/tmp/.mount_vcXYZ/voice-control'], {
         APPIMAGE: '/home/u/vc.AppImage',
-        APPDIR: '/tmp/.mount_vcXYZ',
       }),
-    ).toEqual({ command: '/home/u/vc.AppImage', args: ['--ozone-platform=x11'], env: {} })
-  })
-
-  it('extracts again when the AppImage was started with --appimage-extract-and-run', () => {
-    expect(
-      relaunchCommand('/tmp/appimage_extracted_1/voice-control', ['/tmp/appimage_extracted_1/voice-control', '--toggle-stt'], {
-        APPIMAGE: '/home/u/vc.AppImage',
-        APPDIR: '/tmp/appimage_extracted_1',
-      }),
-    ).toEqual({
-      command: '/home/u/vc.AppImage',
-      args: ['--ozone-platform=x11', '--toggle-stt'],
-      env: { APPIMAGE_EXTRACT_AND_RUN: '1' },
-    })
+    ).toEqual({ command: '/home/u/vc.AppImage', args: ['--ozone-platform=x11'] })
   })
 })

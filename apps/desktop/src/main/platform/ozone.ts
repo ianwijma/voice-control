@@ -9,6 +9,16 @@ export interface OzoneContext {
   platform: NodeJS.Platform
   sessionType: string | undefined
   argv: readonly string[]
+  /** APPIMAGE / APPDIR of the running process (set by the AppImage runtime). */
+  env?: { APPIMAGE?: string | undefined; APPDIR?: string | undefined }
+}
+
+/**
+ * Pure: an AppImage started with `--appimage-extract-and-run` (no FUSE). The runtime extracts to a fixed temp dir and
+ * deletes it when the first copy exits, so a relaunch would race with that clean-up.
+ */
+export function isExtractedAppImage(env: { APPIMAGE?: string | undefined; APPDIR?: string | undefined }): boolean {
+  return Boolean(env.APPIMAGE && env.APPDIR && !/[\\/]\.mount_[^\\/]+/.test(env.APPDIR))
 }
 
 const hasOzoneFlag = (argv: readonly string[]): boolean =>
@@ -24,27 +34,35 @@ export function needsX11Relaunch(ctx: OzoneContext): boolean {
     ctx.platform === 'linux' &&
     ctx.sessionType === 'wayland' &&
     !hasOzoneFlag(ctx.argv) &&
-    !isDevTask(ctx.argv)
+    !isDevTask(ctx.argv) &&
+    !isExtractedAppImage(ctx.env ?? {})
   )
 }
 
 /**
- * Pure: the command to run. An AppImage must start through its own file (APPIMAGE), not the binary inside its mount:
- * the mount (or the extracted copy) is removed when this process exits. Started with `--appimage-extract-and-run`
- * (no FUSE), APPDIR is not a `.mount_*` directory and the new process must extract again.
+ * Pure: the command to run. A FUSE-mounted AppImage must start through its own file (APPIMAGE), not the binary inside
+ * its mount: the mount is removed when this process exits.
  */
 export function relaunchCommand(
   execPath: string,
   argv: readonly string[],
-  env: { APPIMAGE?: string | undefined; APPDIR?: string | undefined },
-): { command: string; args: string[]; env: Record<string, string> } {
-  const extra: Record<string, string> = {}
-  if (env.APPIMAGE && env.APPDIR && !/[\\/]\.mount_[^\\/]+/.test(env.APPDIR)) extra['APPIMAGE_EXTRACT_AND_RUN'] = '1'
-  return { command: env.APPIMAGE || execPath, args: ['--ozone-platform=x11', ...argv.slice(1)], env: extra }
+  env: { APPIMAGE?: string | undefined },
+): { command: string; args: string[] } {
+  return { command: env.APPIMAGE || execPath, args: ['--ozone-platform=x11', ...argv.slice(1)] }
 }
 
-/** Starts the replacement process, detached. The caller exits afterwards. */
-export function spawnX11Relaunch(): void {
-  const { command, args, env } = relaunchCommand(process.execPath, process.argv, process.env)
-  spawn(command, args, { detached: true, stdio: 'inherit', env: { ...process.env, ...env } }).unref()
+/**
+ * Starts the replacement process, detached. Resolves once it has started, rejects when it could not be started (the
+ * caller then keeps running without the flag).
+ */
+export function spawnX11Relaunch(): Promise<void> {
+  const { command, args } = relaunchCommand(process.execPath, process.argv, process.env)
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { detached: true, stdio: 'inherit' })
+    child.once('error', reject)
+    child.once('spawn', () => {
+      child.unref()
+      resolve()
+    })
+  })
 }

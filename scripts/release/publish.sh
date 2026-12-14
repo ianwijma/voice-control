@@ -24,12 +24,16 @@ if [[ "$PRERELEASE" == "true" ]]; then kind=(--prerelease); else kind=(--latest)
 
 # `gh release create` with files makes a draft, uploads to it, then publishes it. A run cancelled or failed in between
 # leaves that draft (or a release with missing files) behind: finish it instead of creating another one.
-if is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null)"; then
+# Only "release not found" means there is none; any other failure (network, auth, API) stops the job (as in plan.sh).
+if out="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>&1)"; then
   gh release upload "$TAG" "${files[@]}" --clobber
-  if [[ "$is_draft" == "true" ]]; then
+  if [[ "$out" == "true" ]]; then
     gh release edit "$TAG" --draft=false "${kind[@]}"
   fi
   exit 0
+elif [[ "$out" != "release not found" ]]; then
+  echo "::error::Could not look up the GitHub Release ${TAG}: ${out}"
+  exit 1
 fi
 
 # --notes goes first (the install notes), then GitHub appends the generated changelog.

@@ -15,7 +15,7 @@
 - `ln -s "$(pwd)/apps/desktop/bin/voice-control" ~/.local/bin/`
 - `cp apps/desktop/resources/com.voicecontrol.VoiceControl.desktop ~/.local/share/applications/`
 - Build first (`pnpm start`); the launcher needs `out/main/index.js`.
-- Release builds (`.deb`, AppImage, macOS dmg) install all of this for you: `voice-control` on PATH and the `.desktop` file. See the root README (Install) and `docs/releasing.md`. Packaged builds have no shell launcher: on a Wayland session the app restarts itself once with `--ozone-platform=x11` (`src/main/platform/ozone.ts`).
+- The `.deb` installs all of this for you: `voice-control` on PATH and the `.desktop` file. The AppImage does not put anything on PATH (symlink it, see the root README, Install). See `docs/releasing.md`. Packaged builds have no shell launcher: on a Wayland session the app restarts itself once with `--ozone-platform=x11` (`src/main/platform/ozone.ts`). Not when run from an extracted AppImage (`--appimage-extract-and-run`): pass `--ozone-platform=x11` yourself.
 - Local package build: `pnpm --filter @voice-control/desktop dist` (output in `apps/desktop/dist`, config in `electron-builder.yml`).
 
 ## Run flags (from spike S1)

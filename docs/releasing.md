@@ -7,7 +7,7 @@ The [Release workflow](../.github/workflows/release.yml) tests the repo, bumps t
 | File | What it is |
 | --- | --- |
 | `voice-control-X.Y.Z-linux-x86_64.deb` | Ubuntu / Debian. Installs `.desktop`, AppArmor profile, `voice-control` on PATH |
-| `voice-control-X.Y.Z-linux-x86_64.AppImage` | Any Linux x64. No AppArmor profile |
+| `voice-control-X.Y.Z-linux-x86_64.AppImage` | Any Linux x64. No AppArmor profile. Nothing on PATH: GNOME shortcuts need `ln -s "$PWD/voice-control-X.Y.Z-linux-x86_64.AppImage" ~/.local/bin/voice-control` (`~/.local/bin` on the session PATH; on Ubuntu `~/.profile` adds it at login if the folder exists) |
 | `voice-control-X.Y.Z-macos-arm64.dmg` | macOS Apple silicon. Unsigned, untested |
 | `voice-control-X.Y.Z-macos-x86_64.dmg` | macOS Intel. Unsigned, untested |
 | `SHA256SUMS` | One `<hex>  <name>` line per file |
@@ -97,11 +97,11 @@ CI only runs Linux headless. These need a person.
 ### Ubuntu 24.04: AppImage
 
 1. `chmod +x`, run it (FUSE 2 needed, else `--appimage-extract-and-run`). Note whether it starts without `--no-sandbox`, and with it.
-2. Settings opens, `--toggle-stt` from a second terminal (same AppImage path) shows the pill. GNOME shortcuts call `voice-control` from PATH, which an AppImage does not provide: note it.
+2. Settings opens, `--toggle-stt` from a second terminal (same AppImage path) shows the pill. GNOME shortcuts call `voice-control` from PATH, which an AppImage does not provide: add the symlink from the README (`ln -s ... ~/.local/bin/voice-control`) and check that `voice-control --toggle-stt` reaches the running app.
 
 ### macOS (both dmgs, never run)
 
-1. Open the dmg, drag to Applications. Gatekeeper blocks it; `xattr -dr com.apple.quarantine /Applications/voice-control.app` or right-click > Open works.
+1. Open the dmg, drag to Applications. Gatekeeper blocks it. On macOS 15+ open the app once, then System Settings > Privacy & Security > "Open Anyway"; or `xattr -dr com.apple.quarantine /Applications/voice-control.app`.
 2. Mic permission prompt appears on the first dictation.
 3. Accessibility permission is asked for typing and hold-to-talk; without it hold falls back to toggle.
 4. Dictation with a local sherpa model works (both sherpa versions load; arm64 and x64 dmg each on their own CPU).

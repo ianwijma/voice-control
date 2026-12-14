@@ -43,14 +43,13 @@ while IFS= read -r name; do
   # macOS: electron-builder writes voice-control-<version>-mac-<arm64|x64>.dmg
   src="${name/-macos-x86_64/-mac-x64}"
   src="${src/-macos-arm64/-mac-arm64}"
-  matches=("$built"/"$src")
-  if [[ ! -f "${matches[0]}" || ${#matches[@]} -ne 1 ]]; then
-    echo "::error::Expected exactly one ${src} in ${built}/."
+  if [[ ! -f "$built/$src" ]]; then
+    echo "::error::electron-builder did not write ${src} in ${built}/."
     ls -l "$built" >&2
     exit 1
   fi
   rm -f "dist/${name}"
-  cp "${matches[0]}" "dist/${name}"
+  cp "$built/$src" "dist/${name}"
 done < <(asset_names "$VERSION" "$TARGET")
 
 # Nothing else that looks like an installer may sit next to them.
