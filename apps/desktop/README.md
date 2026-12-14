@@ -83,7 +83,18 @@ Run one lane's check without the full app flow (always builds first; runs beside
 | `src/main/services/catalog.ts`, `settings.ts` (incl. `keys:status`) | F |
 | `src/preload/index.ts` | P1 |
 | `src/renderer/env.d.ts` | P1 |
-| `src/renderer/ui/` (`glass.css`, `wave.ts`), `overlay-stt/`, `overlay-tts/` | A |
+| `src/renderer/boot/` | P1 (`types.ts`: frozen mic / player / UI interfaces; `stt-overlay.ts`, `tts-overlay.ts`) |
+| `src/renderer/ui/` (`glass.css`, `wave.ts`), `overlay-stt/ui.ts`, `overlay-tts/ui.ts` | A (the `index.html` script tag stays pointing at boot) |
 | `src/renderer/settings/` | B |
-| `src/renderer/audio/mic.ts` | D |
-| `src/renderer/audio/player.ts` | E |
+| `src/renderer/audio/mic.ts` | D (implements `StartMic`) |
+| `src/renderer/audio/player.ts` | E (implements `CreatePlayer`) |
+
+Level source: overlay-local (mic / player report level and progress inside the overlay renderer), never from main.
+
+## Invoke channels (settings window)
+
+`settings:get`, `settings:set`, `catalog:list`, `keys:set`, `keys:status`, plus:
+
+- `ai:detect` (`AiDetectRequest` -> boolean): runs `engines[cli].detect(configDir)`.
+- `cleanup:test` (`CleanupTestRequest` -> string): cleans the text with the saved AI + clean-up settings.
+- `dialog:pick-folder` (`PickFolderRequest` -> path or null): native folder dialog.

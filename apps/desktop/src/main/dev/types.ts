@@ -3,6 +3,10 @@ import type { BrowserWindow } from 'electron'
 import type { MainToRenderer, RendererToMain, WindowId } from '../../shared/contracts'
 import type { Services } from '../services'
 
+/**
+ * platform.init/dispose are not run for tasks; a task that registers shortcuts
+ * must unregister them itself.
+ */
 export interface DevContext {
   services: Services
   windows: Record<WindowId, BrowserWindow>

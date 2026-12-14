@@ -1,11 +1,25 @@
 // Lane P1: Electron main entry (windows, tray, IPC, single instance). P3 replaces the command handlers.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, Tray } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  screen,
+  Tray,
+  type OpenDialogOptions,
+} from 'electron'
 import {
   IPC,
   WINDOW_ARG_PREFIX,
+  type AiDetectRequest,
   type CatalogQuery,
+  type CleanupTestRequest,
+  type CommandId,
+  type PickFolderRequest,
   type KeySetRequest,
   type MainToRenderer,
   type RendererToMain,
@@ -51,6 +65,9 @@ let services: Services | null = null
 let isQuitting = false
 let disposeStarted = false
 let disposeDone = false
+// Until whenReady work finishes, second-instance requests are queued here.
+let ready = false
+const pending: Array<CommandId | 'settings'> = []
 
 const DEV_TASKS = import.meta.glob<{ default: DevTask }>('./dev/*.ts')
 
@@ -132,6 +149,11 @@ function createSettingsWindow(): BrowserWindow {
 
 function showSettings(): void {
   if (isQuitting) return
+  if (!ready) {
+    // Windows may not exist yet: queue it, the ready flush shows settings.
+    pending.push('settings')
+    return
+  }
   if (windows.settings.isDestroyed()) windows.settings = createSettingsWindow()
   const win = windows.settings
   win.show()
@@ -202,6 +224,10 @@ function main(): void {
   app.on('second-instance', (_event, argv) => {
     const cmds = parseCommandFlags(argv)
     log(`second-instance: ${cmds.length > 0 ? cmds.join(',') : 'settings'}`)
+    if (!ready) {
+      pending.push(...(cmds.length > 0 ? cmds : (['settings'] as const)))
+      return
+    }
     if (cmds.length === 0) showSettings()
     else for (const id of cmds) emitCommand(id)
   })
@@ -217,7 +243,9 @@ function main(): void {
     event.preventDefault()
     if (disposeStarted) return
     disposeStarted = true
-    const platform = services?.platform
+    // Dev tasks never ran platform.init(), so they must not dispose either
+    // (it would touch the running app's global bindings).
+    const platform = isDevTask ? undefined : services?.platform
     const timeout = new Promise<void>((resolve) => setTimeout(resolve, 3000))
     void Promise.race([platform ? platform.dispose() : Promise.resolve(), timeout])
       .catch((err: unknown) => log(`platform.dispose failed: ${String(err)}`))
@@ -247,7 +275,8 @@ function main(): void {
     // Services built once, held for P3 wiring.
     services = createServices()
     const svc = services
-    await svc.platform.init()
+    // Dev tasks run beside the real app: do not touch its global shortcut bindings.
+    if (!isDevTask) await svc.platform.init()
 
     windows['stt-overlay'] = createOverlay('stt-overlay', 'overlay-stt', OVERLAY_BOTTOM_MARGIN)
     // TTS window sits directly above the STT window (no overlap).
@@ -270,6 +299,33 @@ function main(): void {
     ipcMain.handle(IPC.catalogList, (_e, q: CatalogQuery) => svc.catalog.list(q))
     ipcMain.handle(IPC.keysSet, (_e, r: KeySetRequest) => svc.settings.setKey(r.provider, r.key))
     ipcMain.handle(IPC.keysStatus, () => svc.settings.keyStatus())
+    ipcMain.handle(IPC.aiDetect, (_e, req: AiDetectRequest) =>
+      svc.engines[req.cli].detect(req.configDir),
+    )
+    ipcMain.handle(IPC.cleanupTest, async (_e, req: CleanupTestRequest) => {
+      const s = await svc.settings.get()
+      return svc.engines[s.ai.cli].clean(req.text, {
+        model: s.ai.model,
+        reasoning: s.ai.reasoning,
+        configDir: s.ai.configDir[s.ai.cli],
+        fillers: s.cleanup.fillers,
+        backtrack: s.cleanup.backtrack,
+        prompt: s.cleanup.prompt,
+      })
+    })
+    ipcMain.handle(IPC.dialogPickFolder, async (_e, req: PickFolderRequest) => {
+      const options: OpenDialogOptions = {
+        ...(req.title ? { title: req.title } : {}),
+        defaultPath: req.defaultPath || app.getPath('home'),
+        properties: ['openDirectory', 'createDirectory', 'showHiddenFiles'],
+      }
+      const parent = windows.settings
+      const result =
+        parent && !parent.isDestroyed()
+          ? await dialog.showOpenDialog(parent, options)
+          : await dialog.showOpenDialog(options)
+      return result.canceled ? null : (result.filePaths[0] ?? null)
+    })
     ipcMain.on(IPC.sttPcm, () => {
       // P3
     })
@@ -310,13 +366,23 @@ function main(): void {
       log('command stop -> stt-overlay visible=false')
     })
 
+    ready = true
     if (isDevTask) {
+      pending.length = 0
       void runDevTask(taskName, process.argv)
       return
     }
+    // Flush second-instance requests that arrived during startup, in order,
+    // then the first-instance argv commands.
+    const queued = pending.splice(0)
     const initial = parseCommandFlags(process.argv)
-    if (initial.length > 0) for (const id of initial) emitCommand(id)
-    else showSettings()
+    const run = (id: CommandId | 'settings'): void => {
+      if (id === 'settings') showSettings()
+      else emitCommand(id)
+    }
+    for (const id of queued) run(id)
+    for (const id of initial) run(id)
+    if (queued.length === 0 && initial.length === 0) showSettings()
   })
 }
 

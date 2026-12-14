@@ -6,7 +6,9 @@ export function createSttService(): SttService {
     start: () => ({
       push: () => {},
       onTurn: () => {},
+      onError: () => {},
       finish: async () => '',
+      cancel: () => {},
     }),
   }
 }

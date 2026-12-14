@@ -127,19 +127,29 @@ export type KeyStatus = Record<KeyProvider, boolean>
 
 /* --------------------------------------------------------- overlay states */
 
+/*
+ * Where the wave level and TTS progress come from: the overlay renderer itself.
+ * Mic (renderer/audio/mic.ts) and player (renderer/audio/player.ts) run in the
+ * overlay windows and report level/progress locally; the P1 boot files
+ * (renderer/boot/*) pass them straight to the UI. Main never measures audio, so
+ * `level` (and TTS `progress`) in the states main sends are always 0 and the
+ * overlays ignore them. Main learns progress from `tts:playback`.
+ */
+
 export interface SttOverlayState {
   state: 'hidden' | 'listening' | 'processing' | 'done' | 'error'
-  /** Mic level 0..1 (drives the wave). */
+  /** Always 0 from main; the overlay uses the mic's local level. */
   level: number
   message?: string
 }
 
 export interface TtsOverlayState {
   state: 'hidden' | 'speaking' | 'paused' | 'finished' | 'error'
-  /** Output level 0..1 (drives the wave). */
+  /** Always 0 from main; the overlay uses the player's local level. */
   level: number
-  /** Read progress 0..1. */
+  /** Always 0 from main; the overlay uses the player's local progress. */
   progress: number
+  message?: string
 }
 
 /* ---------------------------------------------------------------- catalog */
@@ -171,6 +181,8 @@ export interface CatalogQuery {
   provider?: string
   /** For 'tts-voice': voices of this model. */
   model?: string
+  /** True = bypass any cache and reload from the provider / CLI (picker "Refresh"). */
+  refresh?: boolean
 }
 
 /* ----------------------------------------------------- main-side services */
@@ -219,8 +231,12 @@ export interface SttSession {
   push(pcm: Pcm): void
   /** Called once per finished turn (Deepgram Flux EndOfTurn) with its final text. */
   onTurn(cb: (finalText: string) => void): void
-  /** Ends the audio; resolves with the full transcript. */
+  /** Called once if the stream fails (connect, auth, socket). finish() then rejects. */
+  onError(cb: (err: Error) => void): void
+  /** Ends the audio; resolves with the full transcript. Rejects on error or cancel. */
   finish(): Promise<string>
+  /** Drops the session at once (Esc / stop): no more turns, finish() rejects. */
+  cancel(): void
 }
 
 /** Lane D. */
@@ -237,10 +253,13 @@ export interface CleanupOptions {
   fillers: boolean
   backtrack: boolean
   prompt: string
+  /** Abort = stop the CLI call; clean() then rejects with an AbortError. */
+  signal?: AbortSignal
 }
 
 /** Lanes D (Claude) and G (Codex). */
 export interface CleanupEngine {
+  /** Rejects on CLI errors (not found, not logged in, timeout) and on abort. */
   clean(text: string, opts: CleanupOptions): Promise<string>
   listModels(configDir: string): Promise<CatalogItem[]>
   /** True when the CLI is installed and logged in for this config folder. */
@@ -252,9 +271,14 @@ export interface TtsOptions {
   model: string
   voice: string
   speed: number
+  /** Abort = same as cancel() for this utterance; iteration ends with an AbortError. */
+  signal?: AbortSignal
 }
 
-/** PCM chunks of one utterance, plus the rate the provider streams at. */
+/**
+ * PCM chunks of one utterance, plus the rate the provider streams at.
+ * Provider errors are thrown from the iterator.
+ */
 export interface TtsStream extends AsyncIterable<Pcm> {
   /** Sample rate of this stream's PCM (per provider/model; Cartesia 24000). */
   readonly sampleRate: number
@@ -299,7 +323,29 @@ export const IPC = {
   settingsChanged: 'settings:changed',
   sttMic: 'stt:mic',
   ttsPlayback: 'tts:playback',
+  aiDetect: 'ai:detect',
+  cleanupTest: 'cleanup:test',
+  dialogPickFolder: 'dialog:pick-folder',
 } as const
+
+/** Settings "Detected" chip / "Re-check" (row 18). Main calls engines[cli].detect(configDir). */
+export interface AiDetectRequest {
+  cli: AiCli
+  /** '' = CLI default folder. */
+  configDir: string
+}
+
+/** Clean-up tab "Run test": cleans `text` with the saved AI + clean-up settings. Rejects on error. */
+export interface CleanupTestRequest {
+  text: string
+}
+
+/** Settings "Browse": native folder dialog (sandboxed renderer cannot get paths). */
+export interface PickFolderRequest {
+  title?: string
+  /** Start folder; '' or omitted = home. */
+  defaultPath?: string
+}
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC]
 
@@ -366,6 +412,10 @@ export interface InvokeChannels {
   'catalog:list': { req: CatalogQuery; res: CatalogItem[] }
   'keys:set': { req: KeySetRequest; res: KeyStatus }
   'keys:status': { req: void; res: KeyStatus }
+  'ai:detect': { req: AiDetectRequest; res: boolean }
+  'cleanup:test': { req: CleanupTestRequest; res: string }
+  /** Resolves with the chosen absolute folder, or null if cancelled. */
+  'dialog:pick-folder': { req: PickFolderRequest; res: string | null }
 }
 
 /** What preload exposes as `window.vc`. Renderer code uses only this. */
@@ -409,6 +459,15 @@ export const WINDOW_SCOPES: Record<WindowId, WindowScope> = {
   settings: {
     on: ['settings:changed'],
     send: [],
-    invoke: ['settings:get', 'settings:set', 'catalog:list', 'keys:set', 'keys:status'],
+    invoke: [
+      'settings:get',
+      'settings:set',
+      'catalog:list',
+      'keys:set',
+      'keys:status',
+      'ai:detect',
+      'cleanup:test',
+      'dialog:pick-folder',
+    ],
   },
 }
