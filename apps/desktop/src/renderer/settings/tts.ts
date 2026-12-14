@@ -43,7 +43,9 @@ function ttsPickerConfig(): PickerConfig {
     badge: providerBadge,
     name: providerName,
     currentProvider: (s) => s.tts.provider,
-    providers: () => railOrder(['sherpa', 'cartesia', 'elevenlabs'], Object.keys(models)),
+    // The macOS system voice is offered on a Mac only (decision 10).
+    providers: () =>
+      railOrder(['sherpa', ...(/Mac/.test(navigator.userAgent) ? ['macos'] : []), 'cartesia', 'elevenlabs'], Object.keys(models)),
     local: 'tts',
     async load(provider, refresh) {
       if (refresh || !modelsLoaded) {

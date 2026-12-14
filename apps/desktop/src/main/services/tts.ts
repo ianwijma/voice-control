@@ -7,6 +7,7 @@ import * as SherpaTts from '@pva/tts-sherpa'
 import { Cause, Effect, Exit, Fiber, Redacted, Scope, Stream } from 'effect'
 import type { Pcm, TtsOptions, TtsProviderId, TtsService, TtsStream } from '../../shared/contracts'
 import { localModelDir } from './downloads'
+import { MACOS_SAMPLE_RATE, speakMacos } from './tts-macos'
 
 interface ProviderOptions {
   apiKey: Redacted.Redacted<string>
@@ -187,13 +188,13 @@ export function createTtsService(): TtsService {
       const entry = PROVIDERS[provider]
       // Local engines have their own rate (Piper 22050, Kokoro 24000), known once the engine is loaded:
       // the player takes the rate per chunk, and the orchestrator reads it after the first chunk.
-      let rate = entry?.sampleRate ?? 24000
+      let rate = provider === 'macos' ? MACOS_SAMPLE_RATE : (entry?.sampleRate ?? 24000)
       return {
         get sampleRate(): number {
           return rate
         },
         async *[Symbol.asyncIterator](): AsyncGenerator<Pcm> {
-          if (!entry && provider !== 'sherpa') throw unavailable(provider)
+          if (!entry && provider !== 'sherpa' && provider !== 'macos') throw unavailable(provider)
           // Register only once iteration starts; an un-iterated stream leaks nothing.
           const ac = new AbortController()
           const external = opts.signal
@@ -203,6 +204,11 @@ export function createTtsService(): TtsService {
             if (external) {
               if (external.aborted) ac.abort()
               else external.addEventListener('abort', onExternal, { once: true })
+            }
+            if (provider === 'macos') {
+              // The system voice is a local `say` process, not an Effect provider (see tts-macos.ts).
+              yield* speakMacos(text, { voice: opts.voice, speed: opts.speed, signal: ac.signal })
+              return
             }
             yield* run(text, opts, ac, (r) => {
               rate = r
