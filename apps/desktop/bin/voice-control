@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Launcher: runs the built app with the right Electron flags for this machine.
+#   VC_FORCE_SANDBOX=1  never add --no-sandbox
+#   VC_NO_SANDBOX=1     always add --no-sandbox
 set -euo pipefail
 
 SELF="$(readlink -f "$0")"
@@ -20,17 +22,35 @@ fi
 ELECTRON="$(cd "$APP_DIR" && node -e 'console.log(require("electron"))')"
 flags=()
 
+# Linux: is the Chromium sandbox usable here? Any one of three rules is enough.
+sandbox_usable() {
+  local sandbox owner_mode restrict
+  # (a) chrome-sandbox is setuid root.
+  sandbox="$(dirname "$ELECTRON")/chrome-sandbox"
+  owner_mode="$(stat -c '%U %a' "$sandbox" 2>/dev/null || true)"
+  [ "$owner_mode" = "root 4755" ] && return 0
+  # (b) unprivileged user namespaces are allowed and work.
+  restrict="/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
+  if [ ! -e "$restrict" ] || [ "$(cat "$restrict" 2>/dev/null || echo 1)" = "0" ]; then
+    unshare -Ur true 2>/dev/null && return 0
+  fi
+  # (c) an AppArmor profile grants `userns` to this electron binary.
+  if grep -lsF "$ELECTRON" /etc/apparmor.d/* 2>/dev/null | xargs -r grep -ls userns >/dev/null 2>&1; then
+    return 0
+  fi
+  return 1
+}
+
 if [ "$(uname -s)" = "Linux" ]; then
   if [ "${XDG_SESSION_TYPE:-}" = "wayland" ]; then
     flags+=("--ozone-platform=x11")
   fi
-  if [ -z "${VC_FORCE_SANDBOX:-}" ]; then
-    SANDBOX="$(dirname "$ELECTRON")/chrome-sandbox"
-    if [ "$(stat -c '%U %a' "$SANDBOX" 2>/dev/null || true)" != "root 4755" ]; then
-      echo "[vc] chrome-sandbox not setuid root: running with --no-sandbox (see apps/desktop/README.md)" >&2
-      flags+=("--no-sandbox")
-    fi
+  if [ -n "${VC_NO_SANDBOX:-}" ]; then
+    flags+=("--no-sandbox")
+  elif [ -z "${VC_FORCE_SANDBOX:-}" ] && ! sandbox_usable; then
+    echo "[vc] Chromium sandbox not usable (chrome-sandbox not setuid root, userns restricted): running with --no-sandbox (see apps/desktop/README.md)" >&2
+    flags+=("--no-sandbox")
   fi
 fi
 
-exec "$ELECTRON" "$APP_DIR" "${flags[@]}" "${args[@]}"
+exec "$ELECTRON" "$APP_DIR" ${flags[@]+"${flags[@]}"} ${args[@]+"${args[@]}"}

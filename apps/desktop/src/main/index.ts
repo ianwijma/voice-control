@@ -4,22 +4,22 @@ import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, Tray } from 'electron'
 import {
   IPC,
-  type KeySetRequest,
+  WINDOW_ARG_PREFIX,
   type CatalogQuery,
+  type KeySetRequest,
+  type MainToRenderer,
+  type RendererToMain,
   type Settings,
+  type SttMicEvent,
   type SttOverlayState,
   type TtsControl,
   type TtsOverlayState,
+  type TtsPlaybackEvent,
   type WindowId,
 } from '../shared/contracts'
 import { emitCommand, onCommand, parseCommandFlags } from './commands'
-import { createPlatform } from './platform'
-import { createCatalogService } from './services/catalog'
-import { createClaudeCleanup } from './services/cleanup-claude'
-import { createCodexCleanup } from './services/cleanup-codex'
-import { createSettingsStore } from './services/settings'
-import { createSttService } from './services/stt'
-import { createTtsService } from './services/tts'
+import type { DevContext, DevTask } from './dev/types'
+import { createServices, type Services } from './services'
 
 const log = (msg: string): void => {
   console.log(`[vc] ${msg}`)
@@ -31,15 +31,53 @@ const here = dirname(fileURLToPath(import.meta.url))
 const TRAY_ICON_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
-const webPreferences = {
+// Overlay window: the 260x64 pill plus room for its `box-shadow: 0 10px 30px`
+// (40 px side margins, 30 px top, 46 px bottom).
+const OVERLAY_WIDTH = 340
+const OVERLAY_HEIGHT = 140
+const OVERLAY_BOTTOM_MARGIN = 24
+
+const webPreferencesFor = (id: WindowId) => ({
   preload: join(here, '../preload/index.cjs'),
   sandbox: true,
   contextIsolation: true,
   nodeIntegration: false,
-}
+  additionalArguments: [WINDOW_ARG_PREFIX + id],
+})
 
 const windows = {} as Record<WindowId, BrowserWindow>
 let tray: Tray | null = null
+let services: Services | null = null
+let isQuitting = false
+let disposeStarted = false
+let disposeDone = false
+
+const DEV_TASKS = import.meta.glob<{ default: DevTask }>('./dev/*.ts')
+
+function devTaskName(argv: string[]): string | null {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] as string
+    if (arg.startsWith('--dev-task=')) return arg.slice('--dev-task='.length)
+    if (arg === '--dev-task') return argv[i + 1] ?? ''
+  }
+  return null
+}
+
+function devTaskArgs(argv: string[]): string[] {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] as string
+    if (arg.startsWith('--dev-task=')) return argv.slice(i + 1)
+    if (arg === '--dev-task') return argv.slice(i + 2)
+  }
+  return []
+}
+
+function devTaskNames(): string[] {
+  return Object.keys(DEV_TASKS)
+    .map((p) => p.replace(/^\.\/dev\//, '').replace(/\.ts$/, ''))
+    .filter((n) => n !== 'types')
+    .sort()
+}
 
 function loadPage(win: BrowserWindow, page: string): void {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
@@ -47,12 +85,10 @@ function loadPage(win: BrowserWindow, page: string): void {
   else void win.loadFile(join(here, `../renderer/${page}/index.html`))
 }
 
-function createOverlay(page: string, fromBottom: number): BrowserWindow {
-  const width = 320
-  const height = 80
+function createOverlay(id: WindowId, page: string, fromBottom: number): BrowserWindow {
   const win = new BrowserWindow({
-    width,
-    height,
+    width: OVERLAY_WIDTH,
+    height: OVERLAY_HEIGHT,
     frame: false,
     transparent: true,
     focusable: false,
@@ -61,14 +97,14 @@ function createOverlay(page: string, fromBottom: number): BrowserWindow {
     hasShadow: false,
     resizable: false,
     show: false,
-    webPreferences,
+    webPreferences: webPreferencesFor(id),
   })
   win.setAlwaysOnTop(true, 'screen-saver')
   win.setVisibleOnAllWorkspaces(true)
   const area = screen.getPrimaryDisplay().workArea
   win.setPosition(
-    Math.round(area.x + (area.width - width) / 2),
-    Math.round(area.y + area.height - height - fromBottom),
+    Math.round(area.x + (area.width - OVERLAY_WIDTH) / 2),
+    Math.round(area.y + area.height - OVERLAY_HEIGHT - fromBottom),
   )
   loadPage(win, page)
   return win
@@ -82,7 +118,12 @@ function showOverlay(win: BrowserWindow): void {
 }
 
 function createSettingsWindow(): BrowserWindow {
-  const win = new BrowserWindow({ width: 960, height: 680, show: false, webPreferences })
+  const win = new BrowserWindow({
+    width: 960,
+    height: 680,
+    show: false,
+    webPreferences: webPreferencesFor('settings'),
+  })
   win.on('close', (e) => {
     if (isQuitting) return
     e.preventDefault()
@@ -98,8 +139,6 @@ function showSettings(): void {
   win.focus()
 }
 
-let isQuitting = false
-
 function createTray(): void {
   const icon = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL).resize({ width: 16, height: 16 })
   tray = new Tray(icon)
@@ -113,8 +152,50 @@ function createTray(): void {
   tray.on('click', showSettings)
 }
 
+function send<C extends keyof MainToRenderer>(
+  id: WindowId,
+  channel: C,
+  payload: MainToRenderer[C],
+): void {
+  const win = windows[id]
+  // Commands can arrive before the page has loaded.
+  const go = (): void => win.webContents.send(channel, payload)
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', go)
+  else go()
+}
+
+async function runDevTask(name: string, argv: string[]): Promise<void> {
+  const svc = services as Services
+  const ctx: DevContext = {
+    services: svc,
+    windows,
+    showOverlay: (id) => showOverlay(windows[id]),
+    send,
+    onRenderer: (channel, cb) => {
+      ipcMain.on(channel, (_e, payload: RendererToMain[typeof channel]) => cb(payload))
+    },
+    log: (msg) => log(`[task ${name}] ${msg}`),
+    args: devTaskArgs(argv),
+  }
+  let keepOpen = false
+  try {
+    const key = `./dev/${name}.ts`
+    const load = DEV_TASKS[key]
+    if (!load) throw new Error(`unknown dev task: ${name}`)
+    const mod = await load()
+    keepOpen = (await mod.default(ctx)) === 'keep-open'
+  } catch (err) {
+    log(`dev task ${name} failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`)
+  }
+  if (!keepOpen) app.quit()
+}
+
 function main(): void {
-  if (!app.requestSingleInstanceLock()) {
+  const taskName = devTaskName(process.argv)
+  const isDevTask = taskName !== null
+
+  // A dev task runs beside an already running app, so it skips the lock.
+  if (!isDevTask && !app.requestSingleInstanceLock()) {
     app.quit()
     return
   }
@@ -129,56 +210,80 @@ function main(): void {
   // Tray-style app: stay alive with every window hidden.
   app.on('window-all-closed', () => {})
 
-  // Lane C will hook Esc / shortcut cleanup here later.
-  app.on('before-quit', () => {
+  // platform.dispose() is lane C's cleanup hook. Quit waits for it (max 3 s).
+  app.on('before-quit', (event) => {
     isQuitting = true
+    if (disposeDone) return
+    event.preventDefault()
+    if (disposeStarted) return
+    disposeStarted = true
+    const platform = services?.platform
+    const timeout = new Promise<void>((resolve) => setTimeout(resolve, 3000))
+    void Promise.race([platform ? platform.dispose() : Promise.resolve(), timeout])
+      .catch((err: unknown) => log(`platform.dispose failed: ${String(err)}`))
+      .then(() => {
+        disposeDone = true
+        app.quit()
+      })
   })
   process.on('SIGTERM', () => app.quit())
   process.on('SIGINT', () => app.quit())
 
-  void app.whenReady().then(() => {
-    // Services built once, held for P3 wiring.
-    const settings = createSettingsStore()
-    const engines = { claude: createClaudeCleanup(), codex: createCodexCleanup() }
-    const services = {
-      platform: createPlatform(),
-      stt: createSttService(),
-      engines,
-      tts: createTtsService(),
-      settings,
-      catalog: createCatalogService({ settings, engines }),
+  void app.whenReady().then(async () => {
+    if (isDevTask && !devTaskNames().includes(taskName)) {
+      log(`unknown dev task "${taskName}". Available: ${devTaskNames().join(', ')}`)
+      app.exit(1)
+      return
     }
-    void services.platform
-    void services.stt
-    void services.tts
 
-    windows['stt-overlay'] = createOverlay('overlay-stt', 48)
-    windows['tts-overlay'] = createOverlay('overlay-tts', 140)
+    // Services built once, held for P3 wiring.
+    services = createServices()
+    const svc = services
+    await svc.platform.init()
+
+    windows['stt-overlay'] = createOverlay('stt-overlay', 'overlay-stt', OVERLAY_BOTTOM_MARGIN)
+    // TTS window sits directly above the STT window (no overlap).
+    windows['tts-overlay'] = createOverlay(
+      'tts-overlay',
+      'overlay-tts',
+      OVERLAY_BOTTOM_MARGIN + OVERLAY_HEIGHT,
+    )
     windows.settings = createSettingsWindow()
     createTray()
 
-    ipcMain.handle(IPC.settingsGet, () => services.settings.get())
-    ipcMain.handle(IPC.settingsSet, (_e, s: Settings) => services.settings.set(s))
-    ipcMain.handle(IPC.catalogList, (_e, q: CatalogQuery) => services.catalog.list(q))
-    ipcMain.handle(IPC.keysSet, (_e, r: KeySetRequest) => services.settings.setKey(r.provider, r.key))
-    ipcMain.handle(IPC.keysStatus, () => services.settings.keyStatus())
+    ipcMain.handle(IPC.settingsGet, () => svc.settings.get())
+    ipcMain.handle(IPC.settingsSet, async (_e, s: Settings) => {
+      const saved = await svc.settings.set(s)
+      for (const win of BrowserWindow.getAllWindows()) {
+        win.webContents.send(IPC.settingsChanged, saved)
+      }
+      return saved
+    })
+    ipcMain.handle(IPC.catalogList, (_e, q: CatalogQuery) => svc.catalog.list(q))
+    ipcMain.handle(IPC.keysSet, (_e, r: KeySetRequest) => svc.settings.setKey(r.provider, r.key))
+    ipcMain.handle(IPC.keysStatus, () => svc.settings.keyStatus())
     ipcMain.on(IPC.sttPcm, () => {
+      // P3
+    })
+    ipcMain.on(IPC.sttMic, (_e, _ev: SttMicEvent) => {
       // P3
     })
     ipcMain.on(IPC.ttsControl, (_e, _c: TtsControl) => {
       // P3
     })
+    ipcMain.on(IPC.ttsPlayback, (_e, _ev: TtsPlaybackEvent) => {
+      // P3
+    })
 
     // P1 command handlers (P3 replaces them).
-    const toggle = (id: WindowId, channel: string, shown: unknown, hidden: unknown): void => {
+    const toggle = (id: WindowId, channel: 'stt:state' | 'tts:state', shown: unknown, hidden: unknown): void => {
       const win = windows[id]
       const show = !win.isVisible()
       if (show) showOverlay(win)
       else win.hide()
-      // First-instance commands can arrive before the page has loaded.
-      const send = (): void => win.webContents.send(channel, show ? shown : hidden)
-      if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send)
-      else send()
+      const payload = show ? shown : hidden
+      if (channel === 'stt:state') send(id, channel, payload as SttOverlayState)
+      else send(id, channel, payload as TtsOverlayState)
       log(`command ${id === 'stt-overlay' ? 'toggle-stt' : 'toggle-tts'} -> ${id} visible=${show}`)
     }
     onCommand('toggle-stt', () => {
@@ -197,6 +302,10 @@ function main(): void {
       log('command stop -> stt-overlay visible=false')
     })
 
+    if (isDevTask) {
+      void runDevTask(taskName, process.argv)
+      return
+    }
     const initial = parseCommandFlags(process.argv)
     if (initial.length > 0) for (const id of initial) emitCommand(id)
     else showSettings()

@@ -1,9 +1,9 @@
 // Lane P1: tiny command bus (CLI flags / shortcuts -> handlers). Stub from P1.
-import { COMMAND_FLAGS, type ShortcutId } from '../shared/contracts'
+import { COMMAND_FLAGS, type CommandId } from '../shared/contracts'
 
-const handlers = new Map<ShortcutId, Set<() => void>>()
+const handlers = new Map<CommandId, Set<() => void>>()
 
-export function onCommand(id: ShortcutId, cb: () => void): () => void {
+export function onCommand(id: CommandId, cb: () => void): () => void {
   let set = handlers.get(id)
   if (!set) {
     set = new Set()
@@ -15,13 +15,13 @@ export function onCommand(id: ShortcutId, cb: () => void): () => void {
   }
 }
 
-export function emitCommand(id: ShortcutId): void {
+export function emitCommand(id: CommandId): void {
   for (const cb of handlers.get(id) ?? []) cb()
 }
 
-export function parseCommandFlags(argv: string[]): ShortcutId[] {
-  const ids = Object.keys(COMMAND_FLAGS) as ShortcutId[]
-  const found: ShortcutId[] = []
+export function parseCommandFlags(argv: string[]): CommandId[] {
+  const ids = Object.keys(COMMAND_FLAGS) as CommandId[]
+  const found: CommandId[] = []
   for (const arg of argv) {
     const id = ids.find((i) => COMMAND_FLAGS[i] === arg)
     if (id) found.push(id)

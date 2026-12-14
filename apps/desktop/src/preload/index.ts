@@ -1,45 +1,52 @@
-// Lane P1: preload bridge exposing window.vc. Channel allow-lists derive from the contract.
+// Lane P1: preload bridge exposing window.vc. Channel allow-lists come only from WINDOW_SCOPES.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type {
-  InvokeChannels,
-  MainToRenderer,
-  RendererToMain,
-  VcApi,
+import {
+  WINDOW_ARG_PREFIX,
+  WINDOW_SCOPES,
+  type VcApi,
+  type WindowId,
+  type WindowScope,
 } from '../shared/contracts'
 
-const ON: (keyof MainToRenderer)[] = ['stt:state', 'tts:state', 'tts:pcm', 'tts:control']
-const SEND: (keyof RendererToMain)[] = ['stt:pcm', 'tts:control']
-const INVOKE: (keyof InvokeChannels)[] = [
-  'settings:get',
-  'settings:set',
-  'catalog:list',
-  'keys:set',
-  'keys:status',
-]
+function windowScope(): WindowScope | null {
+  const arg = process.argv.find((a) => a.startsWith(WINDOW_ARG_PREFIX))
+  if (!arg) return null
+  const id = arg.slice(WINDOW_ARG_PREFIX.length)
+  return Object.hasOwn(WINDOW_SCOPES, id) ? WINDOW_SCOPES[id as WindowId] : null
+}
 
 function assertAllowed(allowed: readonly string[], channel: string): void {
   if (!allowed.includes(channel)) throw new Error(`[vc] channel not allowed: ${channel}`)
 }
 
-const api: VcApi = {
-  on(channel, cb) {
-    assertAllowed(ON, channel)
-    const wrapper = (_e: IpcRendererEvent, payload: unknown) => {
-      cb(payload as Parameters<typeof cb>[0])
+function createApi(scope: WindowScope | null): VcApi {
+  if (!scope) {
+    // Unknown window id: every call throws.
+    const fail = (): never => {
+      throw new Error('[vc] unknown window id: no channels available')
     }
-    ipcRenderer.on(channel, wrapper)
-    return () => {
-      ipcRenderer.removeListener(channel, wrapper)
-    }
-  },
-  send(channel, payload) {
-    assertAllowed(SEND, channel)
-    ipcRenderer.send(channel, payload)
-  },
-  invoke(channel, ...req) {
-    assertAllowed(INVOKE, channel)
-    return ipcRenderer.invoke(channel, ...req)
-  },
+    return { on: fail, send: fail, invoke: fail }
+  }
+  return {
+    on(channel, cb) {
+      assertAllowed(scope.on, channel)
+      const wrapper = (_e: IpcRendererEvent, payload: unknown) => {
+        cb(payload as Parameters<typeof cb>[0])
+      }
+      ipcRenderer.on(channel, wrapper)
+      return () => {
+        ipcRenderer.removeListener(channel, wrapper)
+      }
+    },
+    send(channel, payload) {
+      assertAllowed(scope.send, channel)
+      ipcRenderer.send(channel, payload)
+    },
+    invoke(channel, ...req) {
+      assertAllowed(scope.invoke, channel)
+      return ipcRenderer.invoke(channel, ...req)
+    },
+  }
 }
 
-contextBridge.exposeInMainWorld('vc', api)
+contextBridge.exposeInMainWorld('vc', createApi(windowScope()))

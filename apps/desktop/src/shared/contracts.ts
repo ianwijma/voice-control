@@ -23,8 +23,22 @@ export type KeyProvider = 'deepgram' | 'cartesia' | 'elevenlabs'
 /** 'toggle' = press to start, press to stop (MVP). 'hold' = hold-to-talk (v1). */
 export type SttMode = 'toggle' | 'hold'
 export type InsertMode = 'paste' | 'type'
-/** 'none' = reasoning off (row 15). Engines may offer fewer levels per model. */
-export type ReasoningLevel = 'none' | 'low' | 'medium' | 'high'
+/**
+ * Union of every level any CLI offers. 'none' = reasoning off (row 15).
+ * Levels depend on the model: each AI model's CatalogItem lists its own
+ * (`reasoningLevels`). Claude: none/low/medium/high; Codex adds minimal/xhigh.
+ */
+export type ReasoningLevel = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
+
+/** Ordered lowest to highest; use to pick "the lowest available" (row 15). */
+export const REASONING_ORDER: readonly ReasoningLevel[] = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+]
 /** Electron accelerator string, e.g. 'Ctrl+Alt+D'. */
 export type Accelerator = string
 /** CSS colour, e.g. '#5ea8ff'. */
@@ -56,6 +70,11 @@ export interface Settings {
     /** Playback speed, 0.5 - 2.0. */
     speed: number
     shortcut: Accelerator
+    /**
+     * Fallback stop shortcut (S1: Esc has a 0.2-0.9 s start race on Wayland).
+     * '' = none. Esc itself is always registered while reading, not configurable.
+     */
+    stopShortcut: Accelerator
     accent: Accent
   }
   ai: {
@@ -92,6 +111,7 @@ export const DEFAULT_SETTINGS: Settings = {
     voice: '',
     speed: 1,
     shortcut: 'Ctrl+Alt+S',
+    stopShortcut: '',
     accent: '#ffb340',
   },
   ai: {
@@ -135,6 +155,12 @@ export interface CatalogItem {
   needsKey?: boolean
   /** Local models only: true when the model files are on disk. */
   downloaded?: boolean
+  /**
+   * 'ai-model' items only: reasoning levels this model supports, lowest first
+   * (REASONING_ORDER). Includes 'none' only if the model can turn reasoning off.
+   * The default for a model is its first entry (row 15).
+   */
+  reasoningLevels?: ReasoningLevel[]
 }
 
 export type CatalogKind = 'stt-model' | 'tts-model' | 'tts-voice' | 'ai-model'
@@ -149,18 +175,32 @@ export interface CatalogQuery {
 
 /* ----------------------------------------------------- main-side services */
 
-/** Main process shortcut ids. Same names as the CLI flags (`--toggle-stt`, ...). */
-export type ShortcutId = 'toggle-stt' | 'toggle-tts' | 'stop'
+/** App commands. Same names as the CLI flags (`--toggle-stt`, ...). */
+export type CommandId = 'toggle-stt' | 'toggle-tts' | 'stop'
 
 /** Flags a second instance forwards to the running one (Wayland GNOME shortcuts). */
-export const COMMAND_FLAGS: Record<ShortcutId, string> = {
+export const COMMAND_FLAGS: Record<CommandId, string> = {
   'toggle-stt': '--toggle-stt',
   'toggle-tts': '--toggle-tts',
   stop: '--stop',
 }
 
+/**
+ * Shortcut slots. 'esc' = bare Escape, registered only while reading.
+ * 'stop' = the fallback stop shortcut (Settings.tts.stopShortcut).
+ * Both run the 'stop' command (on Wayland: GNOME binding -> `voice-control --stop`).
+ */
+export type ShortcutId = 'toggle-stt' | 'toggle-tts' | 'esc' | 'stop'
+
 /** Lane C: shortcuts, selection, insert. One impl per session type. */
 export interface Platform {
+  /**
+   * Called once by main before any registerShortcut. Wayland: remove stale
+   * bindings left by a crash (e.g. a bare Escape -> --stop).
+   */
+  init(): Promise<void>
+  /** Called by main on quit and on SIGTERM/SIGINT: remove every binding this app added. */
+  dispose(): Promise<void>
   registerShortcut(id: ShortcutId, accel: Accelerator, onPress: () => void): Promise<void>
   unregisterShortcut(id: ShortcutId): Promise<void>
   readSelection(): Promise<string>
@@ -190,6 +230,7 @@ export interface SttService {
 
 export interface CleanupOptions {
   model: string
+  /** If the model does not support this level, the engine uses the model's lowest level. */
   reasoning: ReasoningLevel
   /** CLAUDE_CONFIG_DIR / CODEX_HOME; '' = CLI default. */
   configDir: string
@@ -213,11 +254,15 @@ export interface TtsOptions {
   speed: number
 }
 
+/** PCM chunks of one utterance, plus the rate the provider streams at. */
+export interface TtsStream extends AsyncIterable<Pcm> {
+  /** Sample rate of this stream's PCM (per provider/model; Cartesia 24000). */
+  readonly sampleRate: number
+}
+
 /** Lane E. */
 export interface TtsService {
-  /** Sample rate of the PCM that `speak` yields. */
-  readonly sampleRate: number
-  speak(text: string, opts: TtsOptions): AsyncIterable<Pcm>
+  speak(text: string, opts: TtsOptions): TtsStream
   cancel(): void
 }
 
@@ -251,11 +296,36 @@ export const IPC = {
   catalogList: 'catalog:list',
   keysSet: 'keys:set',
   keysStatus: 'keys:status',
+  settingsChanged: 'settings:changed',
+  sttMic: 'stt:mic',
+  ttsPlayback: 'tts:playback',
 } as const
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC]
 
 export type TtsControl = 'pause' | 'resume' | 'stop'
+
+/**
+ * STT overlay -> main: mic lifecycle. The renderer starts the mic when
+ * `stt:state` becomes 'listening' and stops it on any other state; 'stopped'
+ * is sent after the last `stt:pcm` chunk, so main can then call finish().
+ */
+export interface SttMicEvent {
+  state: 'started' | 'stopped' | 'error'
+  message?: string
+}
+
+/**
+ * TTS overlay -> main: player state. Audio streams in faster than it plays,
+ * so only this tells main when reading really ends (remove the Esc binding,
+ * decide pause vs new read on the next shortcut press).
+ */
+export interface TtsPlaybackEvent {
+  state: 'playing' | 'paused' | 'ended' | 'stopped' | 'error'
+  /** Played share of the utterance received so far, 0..1. */
+  progress: number
+  message?: string
+}
 
 export interface TtsPcmChunk {
   pcm: Pcm
@@ -276,13 +346,17 @@ export interface MainToRenderer {
   'tts:pcm': TtsPcmChunk
   /** Main asks the TTS overlay player to pause / resume / stop. */
   'tts:control': TtsControl
+  /** Broadcast to every window after a successful settings:set. */
+  'settings:changed': Settings
 }
 
 /** renderer -> main fire-and-forget (ipcRenderer.send / ipcMain.on). */
 export interface RendererToMain {
   'stt:pcm': Pcm
+  'stt:mic': SttMicEvent
   /** Overlay UI asks main to pause / resume / stop (e.g. a click on the pill). */
   'tts:control': TtsControl
+  'tts:playback': TtsPlaybackEvent
 }
 
 /** renderer -> main request/response (ipcRenderer.invoke / ipcMain.handle). */
@@ -310,3 +384,31 @@ export interface VcApi {
 /* ---------------------------------------------------------------- windows */
 
 export type WindowId = 'stt-overlay' | 'tts-overlay' | 'settings'
+
+/** Main passes `--vc-window=<WindowId>` via webPreferences.additionalArguments. */
+export const WINDOW_ARG_PREFIX = '--vc-window='
+
+/** Channels each window may use through `window.vc` (preload rejects the rest). */
+export interface WindowScope {
+  on: readonly (keyof MainToRenderer)[]
+  send: readonly (keyof RendererToMain)[]
+  invoke: readonly (keyof InvokeChannels)[]
+}
+
+export const WINDOW_SCOPES: Record<WindowId, WindowScope> = {
+  'stt-overlay': {
+    on: ['stt:state', 'settings:changed'],
+    send: ['stt:pcm', 'stt:mic'],
+    invoke: ['settings:get'],
+  },
+  'tts-overlay': {
+    on: ['tts:state', 'tts:pcm', 'tts:control', 'settings:changed'],
+    send: ['tts:control', 'tts:playback'],
+    invoke: ['settings:get'],
+  },
+  settings: {
+    on: ['settings:changed'],
+    send: [],
+    invoke: ['settings:get', 'settings:set', 'catalog:list', 'keys:set', 'keys:status'],
+  },
+}

@@ -85,10 +85,44 @@ importers:
         version: 7.0.2
 
   apps/desktop:
+    dependencies:
+      '@anthropic-ai/claude-agent-sdk':
+        specifier: 'catalog:'
+        version: 0.3.323(@anthropic-ai/sdk@1.20.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.4(effect@4.1.4)(redis@6.4.0(@opentelemetry/api@1.10.0))
+      '@pva/agent-claude-code':
+        specifier: workspace:*
+        version: link:../../packages/agent-claude-code
+      '@pva/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@pva/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@pva/stt-deepgram':
+        specifier: workspace:*
+        version: link:../../packages/stt-deepgram
+      '@pva/tts-cartesia':
+        specifier: workspace:*
+        version: link:../../packages/tts-cartesia
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.4
+      ws:
+        specifier: 'catalog:'
+        version: 8.23.0
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.5
+      '@types/ws':
+        specifier: 'catalog:'
+        version: 8.18.2
       electron:
         specifier: 'catalog:'
         version: 45.7.0
@@ -2418,7 +2452,7 @@ snapshots:
 
   '@types/ws@8.18.2':
     dependencies:
-      '@types/node': 22.20.5
+      '@types/node': 24.19.5
 
   '@typescript/typescript-aix-ppc64@7.0.2':
     optional: true
