@@ -23,14 +23,17 @@ desktop="$(node --input-type=module -e 'import { readFileSync } from "node:fs"; 
 
 # Prints the tag of a release, or "none" when there is no such release.
 # Without arguments: the release marked latest (never a prerelease or draft).
+# stdout (the value) and stderr (the error text) are kept apart, so a gh warning cannot change the value.
+err_file="$(mktemp)"
+trap 'rm -f "$err_file"' EXIT
 release_tag() {
   local out
-  if out="$(gh release view "$@" --json tagName --jq .tagName 2>&1)"; then
+  if out="$(gh release view "$@" --json tagName --jq .tagName 2> "$err_file")"; then
     echo "$out"
-  elif [[ "$out" == "release not found" ]]; then
+  elif grep -qxF "release not found" "$err_file"; then
     echo none
   else
-    echo "::error::Could not look up GitHub Releases: ${out}" >&2
+    echo "::error::Could not look up GitHub Releases: $(cat "$err_file")" >&2
     return 1
   fi
 }
@@ -41,17 +44,17 @@ gh_newest="$(gh release list --limit 1 --json tagName --jq '.[0].tagName // "non
 last_tag="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo none)"
 gh_release="$(release_tag "$TAG")"
 
-# --exit-code: 0 = the tag exists, 2 = it does not, anything else = the query failed.
-tag_status=0
-git ls-remote --exit-code --tags origin "refs/tags/${TAG}" > /dev/null || tag_status=$?
-if ((tag_status != 0 && tag_status != 2)); then
-  echo "::error::Could not check the remote for the tag ${TAG} (git ls-remote exit ${tag_status})."
+# Asked through the API with GH_TOKEN (contents: read): the checkout keeps no git credentials, so `git ls-remote` cannot
+# reach a private repository. matching-refs returns [] when there is no such tag and fails only on a real error; it
+# matches by prefix, so keep the exact ref only (v0.1.0 must not match v0.1.0-rc.0).
+if ! tag_count="$(gh api "repos/{owner}/{repo}/git/matching-refs/tags/${TAG}" --jq "map(select(.ref == \"refs/tags/${TAG}\")) | length" 2> "$err_file")"; then
+  echo "::error::Could not check the remote for the tag ${TAG}: $(cat "$err_file")"
   exit 1
 fi
 
 # Each check is a blocker: the run stops here and nothing is pushed or released.
 blockers=()
-if ((tag_status == 0)); then
+if ((tag_count > 0)); then
   blockers+=("The tag \`${TAG}\` already exists.")
 fi
 if [[ "$gh_release" != none ]]; then
