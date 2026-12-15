@@ -63,6 +63,10 @@ const DONE_HIDE_MS = 800
 const MIC_STOP_WAIT_MS = 3000
 const CLEANUP_TIMEOUT_MS = 20_000
 const HOLD_BIND_WAIT_MS = 3000
+/** Esc on a dictation longer than this asks for a second Esc before discarding it. */
+const ESC_CONFIRM_AFTER_MS = 15_000
+/** How long the "Press Esc again" prompt waits for the second Esc. */
+const ESC_CONFIRM_WINDOW_MS = 3000
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -90,6 +94,40 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (!win.isDestroyed()) win.hide()
   }
 
+  /* ------------------------------------------------------------------ Esc */
+
+  // Esc register/unregister run one at a time, so a stop right after the start
+  // cannot leave a bare Escape binding behind (unregister finishing before register).
+  let escChain: Promise<void> = Promise.resolve()
+  // After dispose every registration is a no-op, including ones already queued.
+  let disposed = false
+  const registerEsc = (): void => {
+    if (disposed) return
+    escChain = escChain.then(() => {
+      if (disposed) return
+      return platform
+        .registerShortcut('esc', 'Escape', () => emitCommand('stop'))
+        .then(() => log('shortcut registered esc Escape'))
+        .catch((e: unknown) => log(`register esc failed: ${errMsg(e)}`))
+    })
+  }
+  const unregisterEsc = (): void => {
+    escChain = escChain.then(() =>
+      platform.unregisterShortcut('esc').catch((e: unknown) => log(`unregister esc failed: ${errMsg(e)}`)),
+    )
+  }
+  // Bare Escape is bound while a read or a dictation needs it (one shared 'esc' slot).
+  const escWants = { tts: false, stt: false }
+  let escBound = false
+  const wantEsc = (who: 'tts' | 'stt', on: boolean): void => {
+    escWants[who] = on
+    const want = escWants.tts || escWants.stt
+    if (want === escBound) return
+    escBound = want
+    if (want) registerEsc()
+    else unregisterEsc()
+  }
+
   /* ------------------------------------------------------------------ STT */
 
   let sttPhase: SttPhase = 'idle'
@@ -104,6 +142,16 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   let typerCleanupFailure: string | null = null
   // Hold mode: the key came up while the session was still starting. Finish as soon as it listens.
   let stopWhenListening = false
+  // Esc came while the session was still starting: drop it as soon as it is set up.
+  let cancelWhenListening = false
+  // Esc confirm (long dictations): when listening began, and the pending "Press Esc again" prompt.
+  let listenSince = 0
+  let escConfirmTimer: NodeJS.Timeout | null = null
+
+  const clearEscConfirm = (): void => {
+    if (escConfirmTimer) clearTimeout(escConfirmTimer)
+    escConfirmTimer = null
+  }
 
   const setSttPhase = (p: SttPhase): void => {
     sttPhase = p
@@ -131,6 +179,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     typer = null
     micStopped = null
     stopWhenListening = false
+    cancelWhenListening = false
+    clearEscConfirm()
+    wantEsc('stt', false)
     setSttPhase('idle')
     showOverlay('stt-overlay')
     sttSend({ state: 'error', message })
@@ -139,7 +190,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
   async function sttStart(): Promise<void> {
     stopWhenListening = false
+    cancelWhenListening = false
+    clearEscConfirm()
     setSttPhase('starting')
+    // Bound early so an Esc during start-up already cancels (Wayland binds asynchronously).
+    wantEsc('stt', true)
     if (sttHideTimer) {
       clearTimeout(sttHideTimer)
       sttHideTimer = null
@@ -200,8 +255,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         if (session === sess) myTyper.push(t)
       })
     }
+    if (cancelWhenListening) {
+      sttCancel()
+      return
+    }
     showOverlay('stt-overlay')
     setSttPhase('listening')
+    listenSince = Date.now()
     sttSend({ state: 'listening' })
     if (stopWhenListening) {
       stopWhenListening = false
@@ -223,6 +283,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   async function sttFinish(): Promise<void> {
     const sess = session
     if (!sess) return
+    clearEscConfirm()
+    wantEsc('stt', false)
     setSttPhase('processing')
     sttSend({ state: 'processing' })
     // The renderer stops the mic and sends 'stopped' after the last pcm chunk.
@@ -350,6 +412,47 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     }
   }
 
+  /** Esc: drop the dictation. Nothing more is inserted (type mode keeps the turns already typed). */
+  function sttCancel(): void {
+    log('stt cancelled')
+    const sess = session
+    session = null
+    sess?.cancel()
+    void typer?.cancel()
+    typer = null
+    micStopped = null
+    stopWhenListening = false
+    cancelWhenListening = false
+    clearEscConfirm()
+    wantEsc('stt', false)
+    setSttPhase('idle')
+    if (sttHideTimer) {
+      clearTimeout(sttHideTimer)
+      sttHideTimer = null
+    }
+    hide('stt-overlay') // 'hidden' also stops the mic in the overlay
+  }
+
+  /** Esc while dictating. A dictation over 15 s needs a second Esc within 3 s. */
+  function sttEscape(): void {
+    if (sttPhase === 'starting') {
+      cancelWhenListening = true
+      return
+    }
+    if (sttPhase !== 'listening') return
+    if (escConfirmTimer || Date.now() - listenSince < ESC_CONFIRM_AFTER_MS) {
+      sttCancel()
+      return
+    }
+    log('stt esc: asking to confirm')
+    // Still 'listening': the mic keeps running while the prompt shows.
+    sttSend({ state: 'listening', confirmStop: true })
+    escConfirmTimer = setTimeout(() => {
+      escConfirmTimer = null
+      if (sttPhase === 'listening') sttSend({ state: 'listening' })
+    }, ESC_CONFIRM_WINDOW_MS)
+  }
+
   function toggleStt(): void {
     switch (sttPhase) {
       case 'idle':
@@ -380,27 +483,6 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     send('tts-overlay', 'tts:state', { ...s, level: 0, progress: 0 })
   }
 
-  // Esc register/unregister run one at a time, so a stop right after the start
-  // cannot leave a bare Escape binding behind (unregister finishing before register).
-  let escChain: Promise<void> = Promise.resolve()
-  // After dispose every registration is a no-op, including ones already queued.
-  let disposed = false
-  const registerEsc = (): void => {
-    if (disposed) return
-    escChain = escChain.then(() => {
-      if (disposed) return
-      return platform
-        .registerShortcut('esc', 'Escape', () => emitCommand('stop'))
-        .then(() => log('shortcut registered esc Escape'))
-        .catch((e: unknown) => log(`register esc failed: ${errMsg(e)}`))
-    })
-  }
-  const unregisterEsc = (): void => {
-    escChain = escChain.then(() =>
-      platform.unregisterShortcut('esc').catch((e: unknown) => log(`unregister esc failed: ${errMsg(e)}`)),
-    )
-  }
-
   const scheduleTtsHide = (ms: number): void => {
     if (ttsHideTimer) clearTimeout(ttsHideTimer)
     ttsHideTimer = setTimeout(() => {
@@ -415,7 +497,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     abort?.abort()
     abort = null
     pauseRequested = false
-    unregisterEsc()
+    wantEsc('tts', false)
     setTtsPhase('idle')
   }
 
@@ -480,7 +562,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     setTtsPhase('speaking')
     showOverlay('tts-overlay')
     ttsSend({ state: 'speaking' })
-    registerEsc()
+    wantEsc('tts', true)
 
     // A saved speed outside 0.6-1.5 is clamped here; the tts service narrows it per provider.
     const speed = Number.isFinite(s.tts.speed) ? Math.min(1.5, Math.max(0.6, s.tts.speed)) : 1
@@ -721,7 +803,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       log(`command ${id}`)
       if (id === 'toggle-stt') toggleStt()
       else if (id === 'toggle-tts') toggleTts()
-      else ttsStop() // stop never touches dictation (decision 26)
+      // 'stop' comes from Esc (decision 26). It cancels a dictation first, else stops the read.
+      else if (sttPhase === 'starting' || sttPhase === 'listening') sttEscape()
+      else ttsStop()
     },
 
     onSttPcm(pcm) {
@@ -797,6 +881,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       disposed = true
       // Stop any read or dictation, then release every binding. Queued registrations are no-ops now.
       ttsEnd()
+      clearEscConfirm()
+      wantEsc('stt', false)
       session?.cancel()
       session = null
       // Quit waits for the clipboard restore (index.ts caps the wait at 3 s).

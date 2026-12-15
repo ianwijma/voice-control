@@ -56,3 +56,24 @@ body {
   border-radius: inherit;
   pointer-events: none;
 }
+
+/* Small caption under the pill (STT: "Press Esc again to stop dictating"). */
+.pill-hint {
+  position: absolute;
+  left: 50%;
+  top: 102px; /* pill ends at 94px; the window is 140px tall */
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 12px;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 16px;
+  color: rgba(255, 255, 255, 0.92);
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+.pill-hint[hidden] {
+  display: none;
+}
