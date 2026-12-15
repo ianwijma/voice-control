@@ -8,6 +8,7 @@ import { clipboard } from 'electron'
 import type { Platform } from '../../shared/contracts'
 import { withClipboard } from './clipboard-swap'
 import { createGlobalShortcuts } from './global-shortcuts'
+import { copySelection, WAIT_MODIFIERS_JXA } from './mac-selection'
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
@@ -23,15 +24,12 @@ function osascript(args: string[]): Promise<void> {
 const keystrokeCmd = (key: string) =>
   osascript(['-e', `tell application "System Events" to keystroke "${key}" using command down`])
 
-// Polls the physical modifier state (no Apple Events, no permission) until Shift/Ctrl/Alt/Cmd are up, max ~1 s.
-const WAIT_MODIFIERS_JXA = `ObjC.import('AppKit');
-const mask = (1 << 17) | (1 << 18) | (1 << 19) | (1 << 20);
-const end = Date.now() + 1000;
-while (($.NSEvent.modifierFlags & mask) !== 0 && Date.now() < end) delay(0.02);`
-
-function waitForModifierRelease(): Promise<void> {
-  return new Promise((resolve) => {
-    execFile('osascript', ['-l', 'JavaScript', '-e', WAIT_MODIFIERS_JXA], { timeout: 2000 }, () => resolve())
+function runModifierWait(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile('osascript', ['-l', 'JavaScript', '-e', WAIT_MODIFIERS_JXA], { timeout: 3000 }, (err, out, stderr) => {
+      if (err) reject(new Error(String(stderr || err.message).trim()))
+      else resolve(String(out))
+    })
   })
 }
 
@@ -46,19 +44,17 @@ export function createMacPlatform(): Platform {
     unregisterShortcut: async (id) => shortcuts.unregister(id),
     pauseShortcuts: async (paused) => shortcuts.pause(paused),
     readSelection: () =>
-      withClipboard(async () => {
-        const sentinel = `vc-sentinel-${randomUUID()}`
-        await clipboard.writeText(sentinel)
-        await waitForModifierRelease()
-        await keystrokeCmd('c')
-        const end = Date.now() + 500
-        while (Date.now() < end) {
-          const now = await clipboard.readText()
-          if (now !== sentinel) return now
-          await sleep(25)
-        }
-        return ''
-      }),
+      withClipboard(() =>
+        copySelection({
+          runModifierWait,
+          writeClipboard: (t) => clipboard.writeText(t),
+          readClipboard: () => clipboard.readText(),
+          sendCopy: () => keystrokeCmd('c'),
+          sleep,
+          newSentinel: () => `vc-sentinel-${randomUUID()}`,
+          log: (m) => console.log(`[vc] ${m}`),
+        }),
+      ),
     pasteText: async (text) => {
       await withClipboard(async () => {
         await clipboard.writeText(text)

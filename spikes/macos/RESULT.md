@@ -26,8 +26,9 @@ a permission grant or a human eye is in [`MANUAL-CHECKS.md`](MANUAL-CHECKS.md). 
 | Bug | Fix |
 | --- | --- |
 | Pills did not float over a full-screen app: no `type:'panel'`, no `visibleOnFullScreen` | `apps/desktop/src/main/index.ts` `createOverlay`: on macOS, `type:'panel'` and `setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })`. Linux is unchanged |
-| Read aloud (`Ctrl+Alt+S`, key down) sent Cmd+C while Ctrl/Alt were still held, which makes Cmd+Ctrl+Alt+C. X11 avoids this with `--clearmodifiers` | `apps/desktop/src/main/platform/mac.ts`: a best-effort wait (JXA `NSEvent.modifierFlags`, max 1 s, never fails) before Cmd+C |
+| Read aloud (`Ctrl+Alt+S`, key down) sent Cmd+C while Ctrl/Alt were still held, which makes Cmd+Ctrl+Alt+C. X11 avoids this with `--clearmodifiers` | `apps/desktop/src/main/platform/mac-selection.ts`: waits up to 1 s (JXA `NSEvent.modifierFlags`) until Shift/Ctrl/Alt/Cmd are up. If they stay down, or the check fails, **no Cmd+C is sent** and the read fails with a clear message. The clipboard sentinel is set only after the wait. Unit tests: `mac-selection.test.ts` |
 | Packaged app had no Apple Events usage string, so the System Events (Automation) prompt has no text | `apps/desktop/electron-builder.yml`: `NSAppleEventsUsageDescription` |
+| Dock icon always shown (decision 49: menu-bar only on macOS) | `apps/desktop/src/main/index.ts`: `app.dock.hide()` on macOS and `app.focus({ steal: true })` when settings opens; `electron-builder.yml`: `LSUIElement: true` |
 
 ## Manual (needs the user)
 
@@ -37,7 +38,6 @@ and the permission prompts. Fill in the table at the end of that file. S3 passes
 
 ## Open points (not decided here)
 
-- Dock icon: the app always shows a Dock icon (no `LSUIElement`, no `app.dock.hide()`), and a Dock click does not reopen Settings (no `app.on('activate')`). Should it be a menu-bar-only app on macOS?
 - Tray icon is a colour PNG, not a template image, so it does not follow the light/dark menu bar.
 - Mic denial: the renderer has no handling for a denied mic (no `systemPreferences.askForMediaAccess`); the user only sees a failed dictation.
 - Dev runs are attributed to `Electron.app` (and the terminal) by macOS privacy settings. The packaged app is a separate entry and needs its own grants.

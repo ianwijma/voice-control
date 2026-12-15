@@ -181,6 +181,8 @@ function showSettings(): void {
   if (windows.settings.isDestroyed()) windows.settings = createSettingsWindow()
   const win = windows.settings
   win.show()
+  // macOS: without a Dock icon the app is not activated by show(); bring settings to the front.
+  if (process.platform === 'darwin') app.focus({ steal: true })
   win.focus()
 }
 
@@ -332,6 +334,9 @@ function start(): void {
   })
 
   void app.whenReady().then(async () => {
+    // macOS: menu-bar only app (decision 49): no Dock icon, settings open from the tray menu.
+    // Packaged builds also set LSUIElement (electron-builder.yml), so the Dock icon never flashes at launch.
+    if (process.platform === 'darwin') app.dock?.hide()
     if (isDevTask && !devTaskNames().includes(taskName)) {
       log(`unknown dev task "${taskName}". Available: ${devTaskNames().join(', ')}`)
       app.exit(1)

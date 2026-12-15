@@ -73,7 +73,7 @@ app.whenReady().then(async () => {
       type: 'panel',
     })
     w.setAlwaysOnTop(true, 'screen-saver')
-    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
     w.showInactive()
     const r = {
       alwaysOnTop: w.isAlwaysOnTop(),
