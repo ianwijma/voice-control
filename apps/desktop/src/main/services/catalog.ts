@@ -14,6 +14,7 @@ import type {
 
 import { sherpaCatalog } from './catalog-sherpa'
 import type { DownloadsService } from './downloads'
+import { listMacVoices } from './tts-macos'
 
 const CARTESIA_URL = 'https://api.cartesia.ai'
 const CARTESIA_VERSION = '2026-08-14'
@@ -267,13 +268,14 @@ export function createCatalogService(deps: {
             ...(wants('deepgram') ? DEEPGRAM_MODELS.map((i) => ({ ...i })) : []),
           ]
         case 'tts-model': {
-          if (query.provider === 'sherpa') return []
+          if (query.provider === 'sherpa' || query.provider === 'macos') return []
           const ids = TTS_PROVIDER_IDS.filter((p) => wants(p))
           const lists = await Promise.all(ids.map((p) => ttsModels(p, refresh)))
           return lists.flat()
         }
         case 'tts-voice': {
           if (query.provider === 'sherpa' && deps.downloads) return sherpaCatalog(query.kind, deps.downloads)
+          if (query.provider === 'macos') return listMacVoices()
           const ids = TTS_PROVIDER_IDS.filter((p) => wants(p))
           const lists = await Promise.all(ids.map((p) => ttsVoices(p, refresh)))
           return lists.flat()
