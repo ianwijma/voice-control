@@ -15,6 +15,7 @@ export const mountTtsOverlay: MountTtsOverlay = (root) => {
     setLevel: (level) => pill.setLevel(level),
     setProgress: (progress) => pill.setProgress(progress),
     setAccent: (accent) => pill.wave.setAccent(accent),
+    onScale: (cb) => pill.onScale(cb),
     onControl: (cb) => {
       control = cb
     },

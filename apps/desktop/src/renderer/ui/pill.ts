@@ -1,5 +1,6 @@
 // Lane A: the shared glass pill: DOM, canvas wave, drag-to-move, a11y label.
 // Used by overlay-stt/ui.ts and overlay-tts/ui.ts. Never imports window.vc.
+import { OVERLAY_WIDTH, PILL_SCALE_MAX, PILL_SCALE_MIN, clampPillScale } from '../../shared/overlay-size'
 import { createWave, type Wave, type WaveState } from './wave'
 
 export interface Pill {
@@ -12,6 +13,8 @@ export interface Pill {
   setProgress(progress: number): void
   /** Called for a click that was not a drag. */
   onClick(cb: () => void): void
+  /** Called while the user scrolls on the pill, with the new pill scale. Main resizes the window. */
+  onScale(cb: (scale: number) => void): void
 }
 
 const LABELS: Record<WaveState, string> = {
@@ -29,6 +32,10 @@ const LABELS: Record<WaveState, string> = {
 const DRAG_THRESHOLD = 4
 /** A single click acts after this delay unless a second click turns it into a double-click. */
 const DOUBLE_CLICK_MS = 250
+/** Scroll speed: the scale changes by e^(-deltaY * this) (about 14 % per mouse-wheel notch of 100 px). */
+const WHEEL_ZOOM = 0.0015
+/** After this long without scrolling, the next scroll starts again from the window's real size. */
+const WHEEL_IDLE_MS = 400
 
 export function createPill(root: HTMLElement, kind: 'stt' | 'tts'): Pill {
   const pill = document.createElement('div')
@@ -109,6 +116,41 @@ export function createPill(root: HTMLElement, kind: 'stt' | 'tts'): Pill {
     placed = null
   })
 
+  // ---- scroll: up = larger, down = smaller. Main resizes the window (kept centred) and
+  // the page zooms to fill it, so both overlays and every scale stay in step.
+  let scaleCb: ((scale: number) => void) | null = null
+  let size = { w: window.innerWidth, h: window.innerHeight }
+  let target = window.innerWidth / OVERLAY_WIDTH
+  let lastWheel = 0
+  pill.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault()
+      if (cleanup) return // not while dragging
+      const now = performance.now()
+      if (now - lastWheel > WHEEL_IDLE_MS) target = window.innerWidth / OVERLAY_WIDTH
+      lastWheel = now
+      // Raw deltas, unrounded, so small trackpad steps add up.
+      const dy = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 33 : e.deltaY
+      target = Math.min(PILL_SCALE_MAX, Math.max(PILL_SCALE_MIN, target * Math.exp(-dy * WHEEL_ZOOM)))
+      scaleCb?.(clampPillScale(target))
+    },
+    { passive: false },
+  )
+  const fit = (): void => {
+    const zoom = window.innerWidth / OVERLAY_WIDTH
+    root.style.zoom = String(zoom)
+    wave.setZoom(zoom)
+    // Main kept the centre: move the double-click home (and the last drag position) with it.
+    const dx = Math.round((size.w - window.innerWidth) / 2)
+    const dy = Math.round((size.h - window.innerHeight) / 2)
+    if (home) home = { x: home.x + dx, y: home.y + dy }
+    if (placed) placed = { x: placed.x + dx, y: placed.y + dy }
+    size = { w: window.innerWidth, h: window.innerHeight }
+  }
+  fit()
+  window.addEventListener('resize', fit)
+
   // Dev only: `pnpm task overlay-demo` reloads the page with ?vc-demo=1 and feeds a
   // simulated level / progress through the `vc-demo` window event. Real mic / player
   // input is ignored in that mode. Normal windows never carry the query.
@@ -138,6 +180,9 @@ export function createPill(root: HTMLElement, kind: 'stt' | 'tts'): Pill {
     },
     onClick(cb) {
       clickCb = cb
+    },
+    onScale(cb) {
+      scaleCb = cb
     },
   }
 }

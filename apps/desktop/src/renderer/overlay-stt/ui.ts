@@ -8,5 +8,6 @@ export const mountSttOverlay: MountSttOverlay = (root) => {
     setState: (s) => pill.setState(s.state, s.message),
     setLevel: (level) => pill.setLevel(level),
     setAccent: (accent) => pill.wave.setAccent(accent),
+    onScale: (cb) => pill.onScale(cb),
   }
 }

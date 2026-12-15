@@ -20,6 +20,8 @@ export interface Wave {
   /** TTS only, 0..1. */
   setProgress(progress: number): void
   setAccent(accent: string): void
+  /** Page zoom of the pill (pill scale), so the canvas stays sharp when the pill is resized. */
+  setZoom(zoom: number): void
 }
 
 type Rgb = [number, number, number]
@@ -110,10 +112,11 @@ export function createWave(pill: HTMLElement, canvas: HTMLCanvasElement, kind: '
   let accent: Rgb = parseColor(tts ? '#ffb340' : '#5ea8ff')
   let color: Rgb = accent
   let dpr = 1
+  let zoom = 1
   let last = performance.now()
 
   function resize(): void {
-    dpr = Math.min(window.devicePixelRatio || 1, 3)
+    dpr = Math.min(window.devicePixelRatio || 1, 3) * zoom
     canvas.width = Math.round(W * dpr)
     canvas.height = Math.round(H * dpr)
   }
@@ -347,6 +350,11 @@ export function createWave(pill: HTMLElement, canvas: HTMLCanvasElement, kind: '
   }
 
   return {
+    setZoom(z) {
+      if (z === zoom) return
+      zoom = z
+      resize()
+    },
     setState(s) {
       if (s === state) return
       if (s !== 'hidden') start()

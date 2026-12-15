@@ -9,6 +9,7 @@
 //        player.onState -> boot --tts:playback--> main and view.setProgress
 //        player.onLevel -> view.setLevel;  view.onControl (unused: the pill has no click action) --tts:control--> main
 //   Both: accent from settings:get and settings:changed -> view.setAccent
+//         view.onScale (scroll on the pill) --pill:scale--> main, which resizes both windows
 import type {
   Accent,
   Pcm,
@@ -65,6 +66,8 @@ export interface SttOverlayView {
   setState(s: SttOverlayState): void
   setLevel(level: number): void
   setAccent(accent: Accent): void
+  /** Scroll on the pill: the new pill scale. Boot forwards it to main (pill:scale). */
+  onScale(cb: (scale: number) => void): void
 }
 
 export interface TtsOverlayView {
@@ -75,6 +78,8 @@ export interface TtsOverlayView {
   setAccent(accent: Accent): void
   /** Pill clicks (pause / resume / stop). Boot forwards them to main. */
   onControl(cb: (c: TtsControl) => void): void
+  /** Scroll on the pill: the new pill scale. Boot forwards it to main (pill:scale). */
+  onScale(cb: (scale: number) => void): void
 }
 
 /** `root` is document.body; the view owns everything inside it. */

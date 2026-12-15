@@ -91,6 +91,8 @@ export interface Settings {
   general: {
     /** Start the app (hidden, in the tray) when the user logs in. */
     launchAtLogin: boolean
+    /** Size of both overlay pills, PILL_SCALE_MIN - PILL_SCALE_MAX (shared/overlay-size.ts). Scroll on a pill to change it. */
+    pillScale: number
   }
   /** Starred picker items, as `kind:provider:id` (kind = stt | tts | ai). */
   favourites: string[]
@@ -131,6 +133,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   general: {
     launchAtLogin: false,
+    pillScale: 1,
   },
   favourites: [],
 }
@@ -398,6 +401,7 @@ export const IPC = {
   modelsDownload: 'models:download',
   modelsCancel: 'models:cancel',
   holdStatus: 'hold:status',
+  pillScale: 'pill:scale',
 } as const
 
 /** Hold-to-talk binding status. `reason` is non-null only when hold mode is chosen but fell back to toggle. */
@@ -487,6 +491,8 @@ export interface RendererToMain {
   /** Overlay UI asks main to pause / resume / stop (e.g. a click on the pill). */
   'tts:control': TtsControl
   'tts:playback': TtsPlaybackEvent
+  /** Scroll on an overlay pill: the new pill scale. Main resizes both overlays and saves it. */
+  'pill:scale': number
 }
 
 /** renderer -> main request/response (ipcRenderer.invoke / ipcMain.handle). */
@@ -540,12 +546,12 @@ export interface WindowScope {
 export const WINDOW_SCOPES: Record<WindowId, WindowScope> = {
   'stt-overlay': {
     on: ['stt:state', 'settings:changed'],
-    send: ['stt:pcm', 'stt:mic'],
+    send: ['stt:pcm', 'stt:mic', 'pill:scale'],
     invoke: ['settings:get'],
   },
   'tts-overlay': {
     on: ['tts:state', 'tts:pcm', 'tts:control', 'settings:changed'],
-    send: ['tts:control', 'tts:playback'],
+    send: ['tts:control', 'tts:playback', 'pill:scale'],
     invoke: ['settings:get'],
   },
   settings: {
