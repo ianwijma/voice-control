@@ -34,6 +34,7 @@ import {
   type TtsPlaybackEvent,
   type WindowId,
 } from '../shared/contracts'
+import { clampPillScale, overlaySize } from '../shared/overlay-size'
 import { emitCommand, onCommand, parseCommandFlags } from './commands'
 import type { DevContext, DevTask } from './dev/types'
 import { createOrchestrator, type Orchestrator } from './orchestrator'
@@ -57,11 +58,11 @@ function trayIcon(): Electron.NativeImage {
   return icon
 }
 
-// Overlay window: the 260x64 pill plus room for its `box-shadow: 0 10px 30px`
-// (40 px side margins, 30 px top, 46 px bottom).
-const OVERLAY_WIDTH = 340
-const OVERLAY_HEIGHT = 140
+// Overlay window size: shared/overlay-size.ts (340 x 140 at pill scale 1).
 const OVERLAY_BOTTOM_MARGIN = 24
+const OVERLAY_IDS = ['stt-overlay', 'tts-overlay'] as const
+/** Wait after the last scroll on a pill before the new scale is saved. */
+const PILL_SCALE_SAVE_MS = 500
 
 const webPreferencesFor = (id: WindowId) => ({
   preload: join(here, '../preload/index.cjs'),
@@ -117,10 +118,11 @@ function loadPage(win: BrowserWindow, page: string): void {
   else void win.loadFile(join(here, `../renderer/${page}/index.html`))
 }
 
-function createOverlay(id: WindowId, page: string, fromBottom: number): BrowserWindow {
+function createOverlay(id: WindowId, page: string, fromBottom: number, scale: number): BrowserWindow {
+  const { width, height } = overlaySize(scale)
   const win = new BrowserWindow({
-    width: OVERLAY_WIDTH,
-    height: OVERLAY_HEIGHT,
+    width,
+    height,
     frame: false,
     transparent: true,
     focusable: false,
@@ -142,11 +144,28 @@ function createOverlay(id: WindowId, page: string, fromBottom: number): BrowserW
   )
   const area = screen.getPrimaryDisplay().workArea
   win.setPosition(
-    Math.round(area.x + (area.width - OVERLAY_WIDTH) / 2),
-    Math.round(area.y + area.height - OVERLAY_HEIGHT - fromBottom),
+    Math.round(area.x + (area.width - width) / 2),
+    Math.round(area.y + area.height - height - fromBottom),
   )
   loadPage(win, page)
   return win
+}
+
+/** Resize an overlay for a new pill scale, keeping its centre where it is. The page zooms to the new size. */
+function scaleOverlay(win: BrowserWindow, scale: number): void {
+  if (win.isDestroyed()) return
+  const b = win.getBounds()
+  const { width, height } = overlaySize(scale)
+  if (b.width === width && b.height === height) return
+  // Linux pins a non-resizable window's min and max size to its current size, so setBounds alone would not resize it.
+  win.setResizable(true)
+  win.setBounds({
+    x: Math.round(b.x + (b.width - width) / 2),
+    y: Math.round(b.y + (b.height - height) / 2),
+    width,
+    height,
+  })
+  win.setResizable(false)
 }
 
 function showOverlay(win: BrowserWindow): void {
@@ -367,15 +386,45 @@ function start(): void {
       }
     }
 
-    windows['stt-overlay'] = createOverlay('stt-overlay', 'overlay-stt', OVERLAY_BOTTOM_MARGIN)
+    let pillScale = clampPillScale(
+      await svc.settings.get().then(
+        (s) => s.general.pillScale,
+        () => 1,
+      ),
+    )
+    windows['stt-overlay'] = createOverlay('stt-overlay', 'overlay-stt', OVERLAY_BOTTOM_MARGIN, pillScale)
     // TTS window sits directly above the STT window (no overlap).
     windows['tts-overlay'] = createOverlay(
       'tts-overlay',
       'overlay-tts',
-      OVERLAY_BOTTOM_MARGIN + OVERLAY_HEIGHT,
+      OVERLAY_BOTTOM_MARGIN + overlaySize(pillScale).height,
+      pillScale,
     )
     windows.settings = createSettingsWindow()
     createTray()
+
+    const applyPillScale = (raw: number): void => {
+      pillScale = clampPillScale(raw)
+      for (const id of OVERLAY_IDS) scaleOverlay(windows[id], pillScale)
+    }
+    // Scroll on a pill: resize both overlays at once, save when the scrolling stops.
+    let pillSaveTimer: ReturnType<typeof setTimeout> | null = null
+    const savePillScale = async (): Promise<void> => {
+      const s = await svc.settings.get()
+      if (s.general.pillScale === pillScale) return
+      const saved = await svc.settings.set({ ...s, general: { ...s.general, pillScale } })
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.settingsChanged, saved)
+      orchestrator?.applySettings(saved)
+    }
+    ipcMain.on(IPC.pillScale, (_e, scale: unknown) => {
+      if (typeof scale !== 'number') return
+      applyPillScale(scale)
+      if (pillSaveTimer) clearTimeout(pillSaveTimer)
+      pillSaveTimer = setTimeout(() => {
+        pillSaveTimer = null
+        savePillScale().catch((err: unknown) => log(`saving the pill size failed: ${String(err)}`))
+      }, PILL_SCALE_SAVE_MS)
+    })
 
     ipcMain.handle(IPC.settingsGet, () => svc.settings.get())
     ipcMain.handle(IPC.settingsSet, async (_e, s: Settings) => {
@@ -385,6 +434,7 @@ function start(): void {
       }
       orchestrator?.applySettings(saved)
       warmLocalStt(saved)
+      if (saved.general.pillScale !== pillScale) applyPillScale(saved.general.pillScale)
       // Saved either way; a failure shows in the settings status line.
       await svc.autostart.apply(saved.general.launchAtLogin).catch((err: unknown) => {
         log(`autostart failed: ${err instanceof Error ? err.message : String(err)}`)

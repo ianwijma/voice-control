@@ -9,6 +9,7 @@ const vc = window.vc
 
 void vc.invoke('settings:get').then((s) => view.setAccent(s.stt.accent))
 vc.on('settings:changed', (s) => view.setAccent(s.stt.accent))
+view.onScale((scale) => vc.send('pill:scale', scale))
 
 let mic: MicHandle | null = null
 // Serialises start/stop so they never overlap.
