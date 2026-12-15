@@ -112,6 +112,9 @@ mac:
   gatekeeperAssess: false
   extendInfo:
     NSMicrophoneUsageDescription: Voice Control records your voice to turn it into text.
+    # Menu-bar only app (decision 49): no Dock icon.
+    LSUIElement: true
+    NSAppleEventsUsageDescription: Voice Control sends copy and paste key presses through System Events to read your selection and insert text.
 
 dmg:
   sign: false

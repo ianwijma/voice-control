@@ -129,10 +129,17 @@ function createOverlay(id: WindowId, page: string, fromBottom: number): BrowserW
     hasShadow: false,
     resizable: false,
     show: false,
+    // macOS: a non-activating panel with visibleOnFullScreen floats over full-screen apps.
+    ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
     webPreferences: webPreferencesFor(id),
   })
   win.setAlwaysOnTop(true, 'screen-saver')
-  win.setVisibleOnAllWorkspaces(true)
+  win.setVisibleOnAllWorkspaces(
+    true,
+    process.platform === 'darwin'
+      ? { visibleOnFullScreen: true, skipTransformProcessType: true }
+      : undefined,
+  )
   const area = screen.getPrimaryDisplay().workArea
   win.setPosition(
     Math.round(area.x + (area.width - OVERLAY_WIDTH) / 2),
@@ -174,6 +181,8 @@ function showSettings(): void {
   if (windows.settings.isDestroyed()) windows.settings = createSettingsWindow()
   const win = windows.settings
   win.show()
+  // macOS: without a Dock icon the app is not activated by show(); bring settings to the front.
+  if (process.platform === 'darwin') app.focus({ steal: true })
   win.focus()
 }
 
@@ -325,6 +334,9 @@ function start(): void {
   })
 
   void app.whenReady().then(async () => {
+    // macOS: menu-bar only app (decision 49): no Dock icon, settings open from the tray menu.
+    // Packaged builds also set LSUIElement (electron-builder.yml), so the Dock icon never flashes at launch.
+    if (process.platform === 'darwin') app.dock?.hide()
     if (isDevTask && !devTaskNames().includes(taskName)) {
       log(`unknown dev task "${taskName}". Available: ${devTaskNames().join(', ')}`)
       app.exit(1)
