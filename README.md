@@ -8,6 +8,22 @@ Voice to text and text to voice, in one app.
 
 ## Install
 
+```sh
+curl -fsSL https://raw.githubusercontent.com/ianwijma/voice-control/main/install.sh | sh
+```
+
+Installs the latest release without sudo, on Linux (x86_64) and macOS. Run it again to upgrade.
+
+| System | What you get |
+| --- | --- |
+| Linux (x86_64) | `voice-control` in `~/.local/bin`, the app unpacked in `~/.local/share/voice-control` (no FUSE needed), an app-menu entry. No AppArmor profile, so on Ubuntu 24.04+ the Chromium sandbox is off: use the `.deb` below if you want it on. |
+| macOS | `~/Applications/voice-control.app` and `voice-control` in `~/.local/bin`. **Unsigned and untested**, see the table below. |
+
+Options: `--version X.Y.Z`, `--pre` (release candidates), `--dir PATH`, `--force`, `--dry-run`, `--no-modify-path`, `--help`.
+Pass them after `sh -s --`, for example `... | sh -s -- --version 0.1.0`.
+
+### By hand
+
 Download a file from the latest release. Check it with `sha256sum -c SHA256SUMS --ignore-missing`.
 
 | System | File | How |

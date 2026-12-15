@@ -12,6 +12,8 @@ The [Release workflow](../.github/workflows/release.yml) tests the repo, bumps t
 | `voice-control-X.Y.Z-macos-x86_64.dmg` | macOS Intel. Unsigned, untested |
 | `SHA256SUMS` | One `<hex>  <name>` line per file |
 
+[`install.sh`](../install.sh) downloads the AppImage and the dmgs by these names and checks them against `SHA256SUMS`: when a name changes in `scripts/release/targets.sh`, change `asset_name` in `install.sh` too. The [Install script workflow](../.github/workflows/install.yml) runs it against the latest release.
+
 The release body starts with the install notes from `scripts/release/notes.md`, then the generated changelog. Tags are `vX.Y.Z` only. A version with `-` (`0.2.0-rc.0`) is a GitHub prerelease.
 
 ## One-time setup
