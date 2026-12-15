@@ -154,6 +154,8 @@ export interface SttOverlayState {
   /** Always 0 from main; the overlay uses the mic's local level. */
   level: number
   message?: string
+  /** Listening only: Esc was pressed on a long dictation; show "Press Esc again to stop". */
+  confirmStop?: boolean
 }
 
 export interface TtsOverlayState {
@@ -241,7 +243,8 @@ export const COMMAND_FLAGS: Record<CommandId, string> = {
 }
 
 /**
- * Shortcut slots. 'esc' = bare Escape, registered only while reading.
+ * Shortcut slots. 'esc' = bare Escape, registered only while reading or dictating
+ * (Esc cancels a dictation first, else stops the read).
  * 'stop' = the fallback stop shortcut (Settings.tts.stopShortcut).
  * Both run the 'stop' command (on Wayland: GNOME binding -> `voice-control --stop`).
  */
