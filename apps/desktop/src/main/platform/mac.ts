@@ -1,4 +1,4 @@
-// Lane C: macOS shortcuts, selection, insert (built, unverified).
+// Lane C: macOS shortcuts, selection, insert (built, partly verified on macOS 26: S3 scripted probe, see spikes/macos/RESULT.md).
 // Needs Accessibility permission (System Events keystrokes).
 // registerShortcut: globalShortcut that calls onPress (main passes
 // `() => emitCommand(cmd)`); do not touch ../commands yourself.
@@ -23,9 +23,21 @@ function osascript(args: string[]): Promise<void> {
 const keystrokeCmd = (key: string) =>
   osascript(['-e', `tell application "System Events" to keystroke "${key}" using command down`])
 
+// Polls the physical modifier state (no Apple Events, no permission) until Shift/Ctrl/Alt/Cmd are up, max ~1 s.
+const WAIT_MODIFIERS_JXA = `ObjC.import('AppKit');
+const mask = (1 << 17) | (1 << 18) | (1 << 19) | (1 << 20);
+const end = Date.now() + 1000;
+while (($.NSEvent.modifierFlags & mask) !== 0 && Date.now() < end) delay(0.02);`
+
+function waitForModifierRelease(): Promise<void> {
+  return new Promise((resolve) => {
+    execFile('osascript', ['-l', 'JavaScript', '-e', WAIT_MODIFIERS_JXA], { timeout: 2000 }, () => resolve())
+  })
+}
+
 export function createMacPlatform(): Platform {
   const shortcuts = createGlobalShortcuts()
-  // unverified: S3 not run
+  // Key presses need the manual checks in spikes/macos/MANUAL-CHECKS.md
   const pasteKey = (): Promise<void> => keystrokeCmd('v')
   return {
     init: async () => {},
@@ -37,6 +49,7 @@ export function createMacPlatform(): Platform {
       withClipboard(async () => {
         const sentinel = `vc-sentinel-${randomUUID()}`
         await clipboard.writeText(sentinel)
+        await waitForModifierRelease()
         await keystrokeCmd('c')
         const end = Date.now() + 500
         while (Date.now() < end) {

@@ -129,10 +129,17 @@ function createOverlay(id: WindowId, page: string, fromBottom: number): BrowserW
     hasShadow: false,
     resizable: false,
     show: false,
+    // macOS: a non-activating panel with visibleOnFullScreen floats over full-screen apps.
+    ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
     webPreferences: webPreferencesFor(id),
   })
   win.setAlwaysOnTop(true, 'screen-saver')
-  win.setVisibleOnAllWorkspaces(true)
+  win.setVisibleOnAllWorkspaces(
+    true,
+    process.platform === 'darwin'
+      ? { visibleOnFullScreen: true, skipTransformProcessType: true }
+      : undefined,
+  )
   const area = screen.getPrimaryDisplay().workArea
   win.setPosition(
     Math.round(area.x + (area.width - OVERLAY_WIDTH) / 2),

@@ -35,6 +35,8 @@ Needs `xdotool` installed. Quit the real app first. Open gedit and gnome-termina
 
 ## Manual check: macOS
 
+Full macOS checklist with commands: `spikes/macos/MANUAL-CHECKS.md`.
+
 Grant Accessibility permission to Terminal and Electron first.
 
 1. Shortcut step with `accel=Cmd+Alt+Shift+J`: `READY shortcut ...`, then `SHORTCUT toggle-stt` on the key press.
